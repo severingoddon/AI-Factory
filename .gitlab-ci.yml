@@ -4,6 +4,7 @@ stages:
 
 variables:
   SANDBOX_IMAGE: registry.homelab.lan:30500/apps/ai-factory-sandbox
+  FETCH_IMAGE: registry.homelab.lan:30500/apps/ai-factory-fetch
 
 build-sandbox-image:
   stage: build
@@ -18,4 +19,20 @@ build-sandbox-image:
     - if: $CI_COMMIT_BRANCH == "main"
       changes:
         - sandbox/**/*
+        - .gitlab-ci.yml
+
+# Page fetch service (Readability -> Markdown, SSRF guard), same code as pidev/web/fetch
+build-fetch-image:
+  stage: build
+  tags:
+    - docker
+  script:
+    - docker build -t "$FETCH_IMAGE:$CI_COMMIT_SHORT_SHA" -t "$FETCH_IMAGE:latest" fetch
+    - docker push "$FETCH_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$FETCH_IMAGE:latest"
+    - echo "pushed $FETCH_IMAGE:$CI_COMMIT_SHORT_SHA"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - fetch/**/*
         - .gitlab-ci.yml

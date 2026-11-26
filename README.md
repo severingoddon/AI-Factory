@@ -16,8 +16,9 @@ does not exist yet.
 | Path | Purpose |
 |---|---|
 | `sandbox/` | Sandbox image: Pi, extensions `web` and `goddonimemory` from pidev, model profiles, `pi-factory` start script |
+| `fetch/` | Page fetch service for the `web` extension (copied from pidev/web/fetch), deployed by `homelab-deployments/ai-factory` |
 | `policies/` | OpenShell sandbox policy and provider profiles for the homelab gateway |
-| `.gitlab-ci.yml` | Builds `registry.homelab.lan:30500/apps/ai-factory-sandbox:<sha>` |
+| `.gitlab-ci.yml` | Builds `apps/ai-factory-sandbox:<sha>` and `apps/ai-factory-fetch:<sha>` in `registry.homelab.lan:30500` |
 
 ## Try it by hand
 

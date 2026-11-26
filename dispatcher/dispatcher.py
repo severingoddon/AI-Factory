@@ -122,6 +122,16 @@ class GitLab:
     def project(self, project_id: int) -> dict:
         return self.get(f"/projects/{project_id}")
 
+    def find_mr(self, group: str, issue: dict) -> dict | None:
+        """Open merge request of this issue's branch (draft or not), wherever the agent created it."""
+        mrs = self.get(f"/groups/{urllib.parse.quote(group, safe='')}/merge_requests",
+                       source_branch=f"ai-issue-{issue['iid']}", state="opened", per_page=50)
+        ref = issue["references"]["full"]
+        for mr in mrs:
+            if ref in (mr.get("description") or "") or mr["project_id"] == issue["project_id"]:
+                return mr
+        return None
+
     def ensure_group_labels(self, group: str):
         existing = {l["name"] for l in self.get(f"/groups/{urllib.parse.quote(group, safe='')}/labels", per_page=100)}
         colors = {LABEL_TODO: "#1f78d1", LABEL_RUNNING: "#fc9403", LABEL_REVIEW: "#108548",
@@ -231,27 +241,64 @@ def build_prompt(issue: dict, project: dict, notes: list[dict], new_app: bool) -
         for n in notes if not n.get("system")
     ) or "(no comments)"
 
-    common = f"""You are the AI Factory agent. You work alone and autonomously; nobody can answer during the run.
+    minutes = CONFIG["run_timeout"] // 60
+    mr_list = f"GET /projects/<id>/merge_requests?source_branch={branch}&state=opened"
+
+    common = f"""You are the AI Factory agent. You work alone; nobody can answer questions during the run.
+
+## Your job in one sentence
+Deliver exactly what the issue asks for, in the simplest way that works, as a merge request. Nothing more.
+
+## Scope: do exactly what is asked
+- Implement only what the issue (and, in a follow-up run, the latest comments) explicitly asks for.
+  No extra features, pages, endpoints, APIs, settings, presets, animations, themes or "nice to haves".
+- Pick the smallest reasonable solution: few files, no framework and no dependency unless the issue needs one.
+- If something is unspecified, choose the simplest sensible option and write that assumption into the MR description.
+  Answer with RESULT: QUESTION only if you cannot build anything sensible without an answer.
+- Ideas for later go into the MR description under "Possible next steps" (at most 3 bullets), never into the code.
+- Tests: a few focused tests for the core logic, plus one quick run of the app (for a web app: start it, curl it).
+  Do not simulate a browser or DOM, do not install extra test tools, do not aim for exhaustive coverage.
+- Do not touch anything outside this task: no other projects, no refactoring or reformatting of unrelated code,
+  no dependency upgrades, no CI or Dockerfile changes unless the task requires them.
+
+## Time budget: {minutes} minutes, then the sandbox is deleted
+Only what you have pushed survives. Work in this order:
+1. Understand the task. Read only what you need (for a change: the project's README and the files you will touch).
+2. Build a first working version quickly.
+3. Commit and push it, and open the merge request as a draft right away (title starting with "Draft: ").
+4. Test, fix, and commit + push after every meaningful step (small commits, clear messages).
+5. When done: update the MR (PUT /projects/<id>/merge_requests/<iid>) with the final description and the title without "Draft: ".
+Aim to have a pushed, working draft within the first third of the time budget.
+
+## How to work efficiently
+- Write code directly into the files with your tools. Do not draft whole files in your thinking first.
+- Keep files small and focused; prefer editing over rewriting.
+- Do not change the git identity (no git config user.name / user.email); it is preset.
 
 ## Environment
 - Homelab GitLab: http://gitlab.homelab.lan, you act as bot user "{CONFIG['bot_username']}" (Developer in group "{CONFIG['group']}").
 - API: http://gitlab.homelab.lan/api/v4 with header "PRIVATE-TOKEN: $HOMELAB_GITLAB_TOKEN" (env var). git over HTTP has credentials already.
-- Tools: bash, git, curl, jq, python3, node/npm, web_search and web_fetch for documentation.
-- Work in /sandbox. The sandbox is deleted after this run; only what you push survives.
+- Tools: bash, git, curl, jq, python3, node/npm, and web_search / web_fetch for documentation. There is no docker in the sandbox.
+- Work in /sandbox.
 
-## Hard rules
-- Address projects by numeric id in API URLs. Never put %2F (encoded slash) into a URL, it is blocked.
-- Branch names must not contain a slash. Use the branch "{branch}".
-- You cannot push to main (except the very first commit of an empty project) and you cannot merge. Every change goes through a merge request; the owner reviews and merges.
-- If the branch "{branch}" already exists, check it out and continue there; update the existing merge request instead of opening a new one (find it via GET /projects/<id>/merge_requests?source_branch={branch}&state=opened).
-- Build and test what you write before you push (run it, run its tests). Do not push secrets.
-- Commit messages, merge request title and description in English. The MR description explains what was done and how to try it, and contains "Closes {issue['references']['full']}".
-- Your final report (the last thing you write) is posted as a comment on the issue: write it in the language of the issue. If that is German, use Swiss spelling (ss, never ß) and real umlauts (ä, ö, ü).
+## GitLab rules (technically enforced)
+- Address projects by numeric id in API URLs. Never put %2F (an encoded slash) into a URL, it is blocked.
+- Use the branch "{branch}" (branch names must not contain a slash).
+- You cannot push to main (except the very first commit of an empty project) and you cannot merge; the owner reviews and merges.
+- If "{branch}" already exists, check it out and continue there, and update its open merge request ({mr_list}) instead of opening a new one.
+- Never push secrets.
 
-## Result line
-End your final report with exactly one line in one of these forms:
+## Merge request
+- Commit messages, MR title and description in English.
+- The description says what was built, how to try it, the assumptions you made, "Possible next steps" (optional), and contains "Closes {issue['references']['full']}".
+
+## Final report
+The last thing you write is posted as a comment on the issue. Keep it short (at most 15 lines): what you built,
+how to try it, assumptions, anything that did not work. Write it in the language of the issue; if that is German,
+use Swiss spelling (ss, never ß) and real umlauts (ä, ö, ü).
+End it with exactly one line in one of these forms:
 RESULT: MR <url of the merge request>
-RESULT: QUESTION <the question you need answered, if the request is too unclear to build anything sensible>
+RESULT: QUESTION <the one question you need answered>
 RESULT: FAILED <short reason>
 """
 
@@ -259,22 +306,23 @@ RESULT: FAILED <short reason>
         task = f"""## Task: build a new app
 The issue below, filed in the factory project, asks for a new application.
 1. Choose a short, lowercase project path (letters, digits, dashes) that fits the app and does not exist yet in group "{CONFIG['group']}" (namespace id {project['namespace']['id']}).
-   If a previous run already created the project (see the comments), reuse it.
-2. Create the project via POST /projects with name, path, namespace_id, visibility=private, a one-line description. Do NOT use initialize_with_readme.
-3. Clone it, push a first commit with only a README.md (title and one sentence) to main.
-4. Create branch "{branch}", build the app there: source, README with usage, a Dockerfile, and a .gitlab-ci.yml in this homelab style:
+   If a previous run already created the project (see the discussion), reuse it. Create exactly one project.
+2. Create it via POST /projects with name, path, namespace_id, visibility=private and a one-line description. Do NOT use initialize_with_readme.
+3. Clone it and push a first commit with only a README.md (title and one sentence) to main.
+4. On branch "{branch}" build the app: source, a short README (what it is, how to run it), a Dockerfile, and exactly this .gitlab-ci.yml
+   (replace <project-path>, change nothing else; no need to look at other projects for examples):
 ```
 {NEW_APP_CI.format(registry=CONFIG['registry'])}```
-   Prefer a simple, dependency-light stack. If the app has a web UI, serve it on port 8080 from the container.
-5. Push the branch and open a merge request into main.
-Deployment to the cluster (homelab-deployments, ArgoCD) is not your job; mention in the MR description that it still needs a deployment.
+   If the app has a web UI, serve it on port 8080 inside the container and add a GET /healthz endpoint that returns 200.
+5. Follow the order from "Time budget": early draft MR into main, then iterate.
+Deployment to the cluster is not your job; say in the MR description that the app still needs a deployment.
 """
     else:
         task = f"""## Task: change an existing project
 Project: {project['path_with_namespace']} (id {project['id']}), default branch "{project.get('default_branch') or 'main'}", clone URL {project['http_url_to_repo']}.
-1. Clone it into /sandbox, read the code and its README first.
-2. Create (or continue) the branch "{branch}" and implement what the issue asks for, following the existing style.
-3. Push the branch and open (or update) the merge request into the default branch.
+1. Clone it into /sandbox and read its README and the files relevant to the issue.
+2. On branch "{branch}" make the smallest change that does what the issue asks, in the existing style.
+3. Follow the order from "Time budget": early draft MR into the default branch, then iterate.
 """
 
     return f"""{common}
@@ -339,6 +387,14 @@ def handle(gl: GitLab, issue: dict):
         "MR": "Bitte reviewen und mergen. Für Änderungen: kommentieren und wieder `ai::todo` setzen.",
         "QUESTION": "Bitte als Kommentar antworten und danach wieder `ai::todo` setzen.",
     }.get(kind, f"Fehlgeschlagen: {detail}. Zum erneuten Versuch wieder `ai::todo` setzen.")
+    if kind == "FAILED":
+        # The agent pushes early, so there may be a draft MR with the work so far.
+        try:
+            mr = gl.find_mr(CONFIG["group"], issue)
+        except Exception:
+            mr = None
+        if mr:
+            footer += f" Der Zwischenstand liegt im MR {mr['web_url']}; ein neuer Lauf macht dort weiter."
     gl.comment(issue, f"{report or '(keine Ausgabe)'}\n\n---\n🤖 Laufzeit {minutes:.0f} Min · {footer}")
     gl.set_labels(issue, add=[label], remove=[LABEL_RUNNING])
 

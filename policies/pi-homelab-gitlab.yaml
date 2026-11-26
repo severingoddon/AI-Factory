@@ -9,6 +9,8 @@
 # Allowed on the API: read everything, create a project, create/update a merge request, comment
 # on issues and merge requests. Not allowed: DELETE, merging, project settings, members.
 # GitLab enforces the rest (Developer role, protected main).
+# Note: the proxy drops requests whose path contains %2F (no 403), so use numeric project IDs
+# and branch names without a slash.
 id: pi-homelab-gitlab
 display_name: Pi homelab GitLab
 description: git and API access to gitlab.homelab.lan as bot user factory

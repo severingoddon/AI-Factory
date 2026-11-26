@@ -42,3 +42,16 @@ The PAT (scopes `api`, `write_repository`, expires 2027-11-26) lives in the Open
 `pi-homelab-gitlab` and in Secret `ai-factory/factory-gitlab`; the sandbox only sees a
 placeholder. The provider profile additionally limits the API to read, create project,
 create/update MR and comment (no DELETE, no merge).
+
+Rules the agent prompt must state (found in the first end-to-end test):
+
+- **No `%2F` in URLs.** The OpenShell proxy drops connections whose path contains an encoded
+  slash instead of answering 403. So: address projects by numeric ID in API URLs, and use branch
+  names without a slash (`ai-issue-42`, not `ai/issue-42`).
+- **New projects:** create them empty via the API, then push the first commit (README only) to
+  `main`. Group `homelab-apps` allows Developers exactly this initial push
+  (`developer_can_initial_push`); `initialize_with_readme` does not work for a Developer.
+  Everything after that goes through a merge request.
+
+Verified on 2026-11-26 with `homelab-apps/factory-playground` (MR !1): merge via API → 403 from
+the sandbox policy, push to `main` → rejected by GitLab branch protection.

@@ -1,0 +1,47 @@
+# Provider profile: the homelab GitLab for Pi, as bot user "factory" (Developer in homelab-apps).
+# The token stays outside the sandbox: Pi only sees a placeholder in $HOMELAB_GITLAB_TOKEN, the
+# OpenShell proxy swaps in the real PAT on requests to gitlab.homelab.lan.
+#   openshell -g homelab provider profile import -f policies/pi-homelab-gitlab.yaml
+#   HOMELAB_GITLAB_TOKEN=… openshell -g homelab provider create --name pi-homelab-gitlab \
+#     --type pi-homelab-gitlab --credential HOMELAB_GITLAB_TOKEN
+# The real PAT is in Secret ai-factory/factory-gitlab (key token).
+#
+# Allowed on the API: read everything, create a project, create/update a merge request, comment
+# on issues and merge requests. Not allowed: DELETE, merging, project settings, members.
+# GitLab enforces the rest (Developer role, protected main).
+id: pi-homelab-gitlab
+display_name: Pi homelab GitLab
+description: git and API access to gitlab.homelab.lan as bot user factory
+category: source_control
+credentials:
+  - name: token
+    description: PAT of user factory (scopes api, write_repository)
+    env_vars: [HOMELAB_GITLAB_TOKEN]
+    required: true
+    auth_style: basic
+endpoints:
+  - host: gitlab.homelab.lan
+    port: 80
+    protocol: rest
+    enforcement: enforce
+    allowed_ips:
+      - 192.0.2.208/32
+    rules:
+      # read: web, API, git fetch
+      - allow: { method: GET, path: "**" }
+      - allow: { method: HEAD, path: "**" }
+      # git over HTTP
+      - allow: { method: POST, path: "/**/git-upload-pack" }
+      - allow: { method: POST, path: "/**/git-receive-pack" }
+      # API: new project, merge requests, comments
+      - allow: { method: POST, path: "/api/v4/projects" }
+      - allow: { method: POST, path: "/api/v4/projects/*/merge_requests" }
+      - allow: { method: PUT, path: "/api/v4/projects/*/merge_requests/*" }
+      - allow: { method: POST, path: "/api/v4/projects/*/merge_requests/*/notes" }
+      - allow: { method: POST, path: "/api/v4/projects/*/issues/*/notes" }
+binaries:
+  - /usr/bin/git
+  - /usr/lib/git-core/*
+  - /usr/bin/curl
+  - /usr/local/bin/node
+  - /usr/bin/python3*

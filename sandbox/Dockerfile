@@ -6,7 +6,7 @@ FROM node:24-bookworm-slim
 ARG PI_VERSION=1.4.0
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bash ca-certificates git ripgrep fd-find python3 python3-pip python3-venv \
+    && apt-get install -y --no-install-recommends bash ca-certificates curl git jq ripgrep fd-find python3 python3-pip python3-venv \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
     && rm -rf /var/lib/apt/lists/*
 
@@ -34,5 +34,11 @@ ENV HOME=/tmp \
 ENV PIDEV_SEARXNG_URL=http://10.96.250.10:8080 \
     PIDEV_FETCH_URL=http://10.96.250.11:8080 \
     FACTORY_EXTENSIONS=web
+
+# Commits are made as the GitLab bot user "factory" (provider pi-homelab-gitlab)
+ENV GIT_AUTHOR_NAME="AI Factory" \
+    GIT_AUTHOR_EMAIL=factory@homelab.lan \
+    GIT_COMMITTER_NAME="AI Factory" \
+    GIT_COMMITTER_EMAIL=factory@homelab.lan
 
 WORKDIR /sandbox

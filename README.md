@@ -19,7 +19,7 @@ does not exist yet.
 |---|---|
 | `sandbox/` | Sandbox image: Pi, extensions `web` and `goddonimemory` from pidev, model profiles, `pi-factory` start script |
 | `fetch/` | Page fetch service for the `web` extension (copied from pidev/web/fetch), deployed by `homelab-deployments/ai-factory` |
-| `policies/` | OpenShell sandbox policy and provider profiles for the homelab gateway |
+| `policies/` | OpenShell sandbox policy and provider profiles for the homelab gateway: `pi-spark` (LLM), `pi-homelab-gitlab` (GitLab as bot user `factory`) |
 | `.gitlab-ci.yml` | Builds `apps/ai-factory-sandbox:<sha>` and `apps/ai-factory-fetch:<sha>` in `registry.homelab.lan:30500` |
 
 ## Try it by hand
@@ -33,3 +33,12 @@ openshell -g homelab sandbox create --no-keep \
   --policy policies/sandbox-policy.yaml --provider pi-spark \
   -- pi-factory -p "Write hello.py that prints the current date, run it, show the output."
 ```
+
+## GitLab access
+
+Pi works in GitLab as bot user `factory`, Developer in `homelab-apps`: it can create projects,
+push branches and open merge requests, but not push to `main` or merge. You merge.
+The PAT (scopes `api`, `write_repository`, expires 2027-11-26) lives in the OpenShell provider
+`pi-homelab-gitlab` and in Secret `ai-factory/factory-gitlab`; the sandbox only sees a
+placeholder. The provider profile additionally limits the API to read, create project,
+create/update MR and comment (no DELETE, no merge).

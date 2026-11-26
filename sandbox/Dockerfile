@@ -29,4 +29,10 @@ ENV HOME=/tmp \
     PIP_CACHE_DIR=/tmp/.pip-cache \
     GIT_CONFIG_GLOBAL=/tmp/.gitconfig
 
+# Cluster services for the web extension (homelab-deployments/ai-factory, fixed ClusterIPs),
+# loaded by default. Memory is not used in the cluster.
+ENV PIDEV_SEARXNG_URL=http://10.96.250.10:8080 \
+    PIDEV_FETCH_URL=http://10.96.250.11:8080 \
+    FACTORY_EXTENSIONS=web
+
 WORKDIR /sandbox

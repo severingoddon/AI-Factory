@@ -7,8 +7,10 @@ request. Inference runs on the DGX Spark. It is a cluster version of
 
 ## Status
 
-Spike: OpenShell gateway with the Kubernetes driver runs in the cluster (app `openshell` in
-`infrastructure/argocd-apps`). This repo builds the sandbox image. The dispatcher (issue → sandbox)
+OpenShell gateway with the Kubernetes driver runs in the cluster (app `openshell` in
+`infrastructure/argocd-apps`). SearXNG and the fetch service run in namespace `ai-factory`
+(`homelab-deployments/ai-factory`), the sandbox reaches them via the `web` extension. Memory is not
+used in the cluster. This repo builds the sandbox and fetch images. The dispatcher (issue → sandbox)
 does not exist yet.
 
 ## Layout

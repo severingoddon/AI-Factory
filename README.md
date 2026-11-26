@@ -26,6 +26,10 @@ used in the cluster. This repo builds the sandbox, fetch and dispatcher images.
 
 One run at a time, time limit 45 minutes.
 
+**Watch a run live** (from the Mac, needs `kubectl`): `bin/factory-watch` shows Pi's thinking,
+tool calls and results as they happen, `-a` without shortening. Read-only; Ctrl+C only stops
+watching. It follows Pi's session file inside the sandbox.
+
 ## Layout
 
 | Path | Purpose |
@@ -33,6 +37,7 @@ One run at a time, time limit 45 minutes.
 | `sandbox/` | Sandbox image: Pi, extensions `web` and `goddonimemory` from pidev, model profiles, `pi-factory` start script |
 | `fetch/` | Page fetch service for the `web` extension (copied from pidev/web/fetch), deployed by `homelab-deployments/ai-factory` |
 | `dispatcher/` | Dispatcher: polls GitLab for `ai::todo` issues, runs Pi in a sandbox per issue, comments the result |
+| `bin/factory-watch` | Watch a running agent live (thinking, tool calls, results) |
 | `policies/` | OpenShell sandbox policy and provider profiles for the homelab gateway: `pi-spark` (LLM), `pi-homelab-gitlab` (GitLab as bot user `factory`) |
 | `.gitlab-ci.yml` | Builds `apps/ai-factory-sandbox:<sha>` and `apps/ai-factory-fetch:<sha>` in `registry.homelab.lan:30500` |
 

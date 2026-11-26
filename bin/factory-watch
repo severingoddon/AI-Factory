@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Watch a running AI Factory agent live, from the Mac.
+
+Pi writes its session (thinking, tool calls, tool results, answers) as JSONL into the sandbox
+(/tmp/pi-agent/sessions/...). This script finds the running agent pod in namespace openshell,
+follows that file with `kubectl exec … tail -f` and prints it readably. Read-only: it never
+touches the run.
+
+  factory-watch            the running sandbox (if there is exactly one)
+  factory-watch ai-11-2    a specific sandbox (name as in the issue comment)
+  factory-watch -a         also show full thinking and longer tool output
+
+Ctrl+C stops watching, the agent keeps working.
+"""
+
+import json
+import subprocess
+import sys
+import time
+
+NS = "openshell"
+FULL = "-a" in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != "-a"]
+WANT = ARGS[0] if ARGS else None
+
+DIM, BOLD, CYAN, GREEN, RED, YELLOW, RESET = "\033[2m", "\033[1m", "\033[36m", "\033[32m", "\033[31m", "\033[33m", "\033[0m"
+
+
+def kubectl(*args: str) -> str:
+    return subprocess.run(["kubectl", "-n", NS, *args], capture_output=True, text=True).stdout.strip()
+
+
+def find_pod() -> str:
+    pods = [p for p in kubectl("get", "pods", "-o", "name").splitlines() if "/default--ai-" in p]
+    if WANT:
+        pods = [p for p in pods if p.endswith(f"default--{WANT}")]
+    if not pods:
+        sys.exit(f"no running agent sandbox{' ' + WANT if WANT else ''} in namespace {NS}")
+    if len(pods) > 1:
+        sys.exit("several sandboxes run, pick one: " + ", ".join(p.split("--", 1)[1] for p in pods))
+    return pods[0]
+
+
+def short(text: str, limit: int) -> str:
+    text = " ".join(str(text).split())
+    return text if FULL or len(text) <= limit else text[: limit - 1] + "…"
+
+
+def tool_args(name: str, args: dict) -> str:
+    if name == "bash":
+        return args.get("command", "")
+    if name in ("read", "write", "edit"):
+        return args.get("path", "")
+    if name == "web_search":
+        return args.get("query", "")
+    if name == "web_fetch":
+        return args.get("url", "")
+    return json.dumps(args, ensure_ascii=False)
+
+
+def show(entry: dict):
+    if entry.get("type") != "message":
+        return
+    msg = entry["message"]
+    ts = entry.get("timestamp", "")[11:19]
+    role = msg.get("role")
+    if role == "assistant":
+        for part in msg.get("content", []):
+            kind = part.get("type")
+            if kind == "thinking" and part.get("thinking"):
+                print(f"{DIM}{ts} 💭 {short(part['thinking'], 220)}{RESET}")
+            elif kind == "text" and part.get("text", "").strip():
+                print(f"{BOLD}{ts} 💬 {part['text'].strip()}{RESET}")
+            elif kind == "toolCall":
+                args = part.get("arguments") or {}
+                print(f"{CYAN}{ts} 🔧 {part.get('name')}{RESET} {short(tool_args(part.get('name'), args), 300)}")
+    elif role == "toolResult":
+        text = " ".join(c.get("text", "") for c in msg.get("content", []) if c.get("type") == "text")
+        mark = f"{RED}✗" if msg.get("isError") else f"{GREEN}✓"
+        print(f"{mark}{RESET} {DIM}{short(text, 200)}{RESET}")
+    elif role == "user":
+        print(f"{YELLOW}{ts} 📋 Auftrag erhalten ({len(json.dumps(msg))} Zeichen){RESET}")
+
+
+def main():
+    sys.stdout.reconfigure(line_buffering=True)  # print each line at once, also when piped
+    pod = find_pod()
+    print(f"{BOLD}Agent {pod.split('--', 1)[1]}{RESET} {DIM}(Ctrl+C beendet nur das Zuschauen){RESET}")
+    session = ""
+    for _ in range(30):  # the session file appears a few seconds after the sandbox starts
+        session = kubectl("exec", pod, "-c", "agent", "--", "sh", "-c",
+                          "ls -t /tmp/pi-agent/sessions/*/*.jsonl 2>/dev/null | head -1")
+        if session:
+            break
+        time.sleep(2)
+    if not session:
+        sys.exit("no Pi session file found yet")
+    proc = subprocess.Popen(["kubectl", "-n", NS, "exec", pod, "-c", "agent", "--", "tail", "-n", "+1", "-f", session],
+                            stdout=subprocess.PIPE, text=True)
+    try:
+        for line in proc.stdout:
+            try:
+                show(json.loads(line))
+            except (json.JSONDecodeError, KeyError, TypeError):
+                pass
+    except KeyboardInterrupt:
+        pass
+    finally:
+        proc.terminate()
+    print(f"{DIM}— Sandbox beendet oder Zuschauen gestoppt{RESET}")
+
+
+if __name__ == "__main__":
+    main()

@@ -140,10 +140,18 @@ class GitLab:
 
 
 def setup_openshell_cli():
-    """Register the in-cluster gateway for the CLI. The mTLS bundle is mounted from a Secret
-    at ~/.config/openshell/gateways/<name>/mtls (ca.crt, tls.crt, tls.key)."""
+    """Register the in-cluster gateway for the CLI. The mTLS bundle (ca.crt, tls.crt, tls.key) is
+    mounted from a Secret at OPENSHELL_MTLS_DIR and copied to ~/.config/openshell/gateways/<name>/mtls
+    (a Secret mounted there directly would leave root-owned parent folders the CLI config can't use)."""
     gw_dir = Path.home() / ".config" / "openshell" / "gateways" / CONFIG["gateway"]
-    gw_dir.mkdir(parents=True, exist_ok=True)
+    (gw_dir / "mtls").mkdir(parents=True, exist_ok=True)
+    source = Path(os.environ.get("OPENSHELL_MTLS_DIR", "/etc/openshell-mtls"))
+    for f in ("ca.crt", "tls.crt", "tls.key"):
+        if not (source / f).exists():
+            sys.exit(f"mTLS file missing: {source / f}")
+        target = gw_dir / "mtls" / f
+        target.write_bytes((source / f).read_bytes())
+        target.chmod(0o600)
     (gw_dir / "metadata.json").write_text(json.dumps({
         "name": CONFIG["gateway"],
         "gateway_endpoint": CONFIG["gateway_endpoint"],
@@ -153,9 +161,6 @@ def setup_openshell_cli():
     }, indent=2))
     # No active_gateway: every call passes -g explicitly, so running this on a Mac never
     # switches the user's own (pidev) gateway.
-    for f in ("ca.crt", "tls.crt", "tls.key"):
-        if not (gw_dir / "mtls" / f).exists():
-            sys.exit(f"mTLS file missing: {gw_dir / 'mtls' / f}")
 
 
 def openshell(*args: str, timeout: int = 60) -> subprocess.CompletedProcess:

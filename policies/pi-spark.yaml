@@ -1,0 +1,23 @@
+# Provider profile: inference on the DGX Spark (vLLM). Same as pidev's pi-spark.yaml.template,
+# rendered for the homelab. OpenShell adds this endpoint to every sandbox that attaches the provider.
+#   openshell -g homelab provider profile import -f policies/pi-spark.yaml
+#   openshell -g homelab provider create --name pi-spark --type pi-spark
+id: pi-spark
+display_name: Pi with Spark vLLM
+description: Local LLM endpoint (vLLM on the DGX Spark) for the AI Factory
+category: agent
+inference_capable: true
+credentials: []
+endpoints:
+  - host: 192.0.2.28
+    port: 8000
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+    allowed_ips:
+      - 192.0.2.28/32
+binaries:
+  # pi and pi-factory are Node scripts; OpenShell checks the real executable (/proc/<pid>/exe)
+  - /usr/local/bin/node
+  - /usr/local/bin/pi
+  - /usr/local/lib/node_modules/@earendil-works/pi-coding-agent/**

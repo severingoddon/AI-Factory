@@ -1,0 +1,6 @@
+# System git config in the sandbox image. The token is an OpenShell provider placeholder;
+# the sandbox proxy swaps in the real credential on requests to the homelab GitLab.
+[credential "http://gitlab.homelab.lan"]
+	helper = "!f() { test -n \"$HOMELAB_GITLAB_TOKEN\" && echo username=oauth2 && echo \"password=$HOMELAB_GITLAB_TOKEN\"; }; f"
+[init]
+	defaultBranch = main

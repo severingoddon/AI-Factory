@@ -1,0 +1,32 @@
+# Sandbox image for the AI Factory: Pi coding agent, headless, in an OpenShell sandbox on Kubernetes.
+# Derived from pidev's Dockerfile.pi (same base, Pi version and tools). Not included: the computer
+# extension (no virtual desktop in the cluster), sparkanalyzer (TUI footer only) and the clipboard shim.
+FROM node:24-bookworm-slim
+
+ARG PI_VERSION=1.4.0
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bash ca-certificates git ripgrep fd-find python3 python3-pip python3-venv \
+    && ln -s /usr/bin/fdfind /usr/local/bin/fd \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSION}"
+
+# Extensions (loaded via FACTORY_EXTENSIONS) and model profiles (matched against /v1/models)
+COPY extensions /usr/local/share/pi/extensions
+COPY llm /usr/local/share/pi/llm
+COPY bin/pi-factory.mjs /usr/local/bin/pi-factory
+RUN chmod 755 /usr/local/bin/pi-factory
+
+# Git: credential helper for the homelab GitLab (token via OpenShell provider placeholder)
+COPY gitconfig /etc/gitconfig
+
+# The Kubernetes driver runs the agent with its own UID (10001 by default), not as `node`.
+# Only /sandbox and /tmp are writable, so everything that writes goes there.
+ENV HOME=/tmp \
+    PI_CODING_AGENT_DIR=/tmp/pi-agent \
+    npm_config_cache=/tmp/.npm \
+    PIP_CACHE_DIR=/tmp/.pip-cache \
+    GIT_CONFIG_GLOBAL=/tmp/.gitconfig
+
+WORKDIR /sandbox

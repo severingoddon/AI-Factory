@@ -1,0 +1,21 @@
+# Runs on the shell runner in LXC 601 on proxmox6 (local Docker daemon, registry as insecure).
+stages:
+  - build
+
+variables:
+  SANDBOX_IMAGE: registry.homelab.lan:30500/apps/ai-factory-sandbox
+
+build-sandbox-image:
+  stage: build
+  tags:
+    - docker
+  script:
+    - docker build -t "$SANDBOX_IMAGE:$CI_COMMIT_SHORT_SHA" -t "$SANDBOX_IMAGE:latest" sandbox
+    - docker push "$SANDBOX_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$SANDBOX_IMAGE:latest"
+    - echo "pushed $SANDBOX_IMAGE:$CI_COMMIT_SHORT_SHA"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - sandbox/**/*
+        - .gitlab-ci.yml

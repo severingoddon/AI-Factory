@@ -1,0 +1,60 @@
+# Sandbox policy for Pi in the AI Factory. Based on pidev's openshellPolicies/policy.yaml.
+# Not here (added by providers): the LLM endpoint (pi-spark) and GitLab access.
+# Not yet here: web search/fetch and memory, they do not run in the cluster yet.
+version: 1
+
+filesystem_policy:
+  include_workdir: true
+  read_only:
+    - /bin
+    - /usr
+    - /lib
+    - /proc
+    - /dev/urandom
+    - /etc
+    - /var/log
+  read_write:
+    - /tmp
+    - /dev/null
+    - /sandbox
+landlock:
+  compatibility: best_effort
+
+network_policies:
+  # pip install (PyPI), Python only
+  pypi:
+    name: pypi
+    endpoints:
+      - { host: pypi.org, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+      - { host: files.pythonhosted.org, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+    binaries:
+      - path: /usr/bin/python3*
+
+  # npm install, Node only
+  npm:
+    name: npm
+    endpoints:
+      - { host: registry.npmjs.org, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+    binaries:
+      - path: /usr/local/bin/node
+
+  # GitHub read: git clone/fetch, tarballs
+  github_read:
+    name: github_read
+    endpoints:
+      - host: github.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: { method: GET, path: "/**/info/refs*" }
+          - allow: { method: POST, path: "/**/git-upload-pack" }
+          - allow: { method: GET, path: "/**" }
+      - { host: codeload.github.com, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+      - { host: objects.githubusercontent.com, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+      - { host: raw.githubusercontent.com, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+    binaries:
+      - path: /usr/bin/git
+      - path: /usr/lib/git-core/*
+      - path: /usr/local/bin/node
+      - path: /usr/bin/python3*

@@ -2,6 +2,12 @@
 # Build context is the repo root (the sandbox policy from policies/ is baked in).
 FROM python:3.13-slim-bookworm
 
+# The CLI attaches to a sandbox through the system ssh client (ProxyCommand: openshell ssh-proxy).
+# Without it, `sandbox create -- <cmd>` fails with "No such file or directory (os error 2)".
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+
 # OpenShell CLI, static musl build, same version as the gateway (chart 0.1.7)
 ARG OPENSHELL_VERSION=0.1.7
 ARG OPENSHELL_SHA256=5c1adfcae797eac9b2e8b9280c66c1f75e4e84d9e31ce6938c5b994314ef6098

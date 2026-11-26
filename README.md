@@ -10,8 +10,21 @@ request. Inference runs on the DGX Spark. It is a cluster version of
 OpenShell gateway with the Kubernetes driver runs in the cluster (app `openshell` in
 `infrastructure/argocd-apps`). SearXNG and the fetch service run in namespace `ai-factory`
 (`homelab-deployments/ai-factory`), the sandbox reaches them via the `web` extension. Memory is not
-used in the cluster. This repo builds the sandbox and fetch images. The dispatcher (issue → sandbox)
-does not exist yet.
+used in the cluster. This repo builds the sandbox, fetch and dispatcher images.
+
+## How to use it
+
+1. Open an issue with label `ai::todo`:
+   - in **this project** (`homelab-apps/ai-factory`) to get a **new app**,
+   - in **an app project** of `homelab-apps` to get a **change** to that app.
+2. The dispatcher sets `ai::running`, the agent works, then the issue gets a comment and:
+   - `ai::review`: merge request is open (branch `ai-issue-<iid>`), review and merge it,
+   - `ai::question`: the agent needs an answer; reply and set `ai::todo` again,
+   - `ai::failed`: no result; read the comment, set `ai::todo` to retry.
+3. Follow-ups: comment on the issue and set `ai::todo` again. The next run reads the whole
+   discussion and continues on the same branch and merge request.
+
+One run at a time, time limit 45 minutes.
 
 ## Layout
 
@@ -19,6 +32,7 @@ does not exist yet.
 |---|---|
 | `sandbox/` | Sandbox image: Pi, extensions `web` and `goddonimemory` from pidev, model profiles, `pi-factory` start script |
 | `fetch/` | Page fetch service for the `web` extension (copied from pidev/web/fetch), deployed by `homelab-deployments/ai-factory` |
+| `dispatcher/` | Dispatcher: polls GitLab for `ai::todo` issues, runs Pi in a sandbox per issue, comments the result |
 | `policies/` | OpenShell sandbox policy and provider profiles for the homelab gateway: `pi-spark` (LLM), `pi-homelab-gitlab` (GitLab as bot user `factory`) |
 | `.gitlab-ci.yml` | Builds `apps/ai-factory-sandbox:<sha>` and `apps/ai-factory-fetch:<sha>` in `registry.homelab.lan:30500` |
 

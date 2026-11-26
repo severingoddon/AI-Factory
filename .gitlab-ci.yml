@@ -5,6 +5,7 @@ stages:
 variables:
   SANDBOX_IMAGE: registry.homelab.lan:30500/apps/ai-factory-sandbox
   FETCH_IMAGE: registry.homelab.lan:30500/apps/ai-factory-fetch
+  DISPATCHER_IMAGE: registry.homelab.lan:30500/apps/ai-factory-dispatcher
 
 build-sandbox-image:
   stage: build
@@ -35,4 +36,21 @@ build-fetch-image:
     - if: $CI_COMMIT_BRANCH == "main"
       changes:
         - fetch/**/*
+        - .gitlab-ci.yml
+
+# Dispatcher: GitLab issues -> OpenShell sandboxes (context = repo root for policies/)
+build-dispatcher-image:
+  stage: build
+  tags:
+    - docker
+  script:
+    - docker build -t "$DISPATCHER_IMAGE:$CI_COMMIT_SHORT_SHA" -t "$DISPATCHER_IMAGE:latest" -f dispatcher/Dockerfile .
+    - docker push "$DISPATCHER_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$DISPATCHER_IMAGE:latest"
+    - echo "pushed $DISPATCHER_IMAGE:$CI_COMMIT_SHORT_SHA"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - dispatcher/**/*
+        - policies/**/*
         - .gitlab-ci.yml

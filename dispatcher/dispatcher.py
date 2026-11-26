@@ -361,6 +361,18 @@ service:
   nodePort: <31000 + the new project's numeric id>   # e.g. project id 23 -> 31023
 ```
    Use exactly 31000 + project id unless the issue names a port (that keeps ports unique without checking).
+   Data: if the app has to keep data on the server (anything users create or change that must survive a restart),
+   keep frontend and backend in this one container, store the data in an SQLite file under /data, and add to
+   deploy/values.yaml:
+```
+persistence:
+  enabled: true
+  size: 1Gi
+```
+   /data is the only place that survives restarts and deploys (/tmp is wiped, the rest is read-only).
+   Use the built-in SQLite of the runtime (Node: node:sqlite, Python: sqlite3) instead of packages that need compiling.
+   No separate database server and no second container. If the issue does not need server-side data, keep it in
+   the browser (localStorage) or in memory and leave persistence off.
 5. Follow the order from "Time budget": early draft MR into main, then iterate.
 After the merge the app is deployed automatically (ArgoCD application app-<project-path>, namespace
 <project-path>) and reachable at http://{CONFIG['worker_ip']}:<nodePort>. Put that URL into the MR description
@@ -371,6 +383,9 @@ and the final report.
 Project: {project['path_with_namespace']} (id {project['id']}), default branch "{project.get('default_branch') or 'main'}", clone URL {project['http_url_to_repo']}.
 1. Clone it into /sandbox and read its README and the files relevant to the issue.
 2. On branch "{branch}" make the smallest change that does what the issue asks, in the existing style.
+   If the change makes the app keep data on the server for the first time and the project has deploy/values.yaml:
+   store it in an SQLite file under /data and add "persistence: {{enabled: true, size: 1Gi}}" to deploy/values.yaml
+   (only /data survives restarts and deploys).
 3. Follow the order from "Time budget": early draft MR into the default branch, then iterate.
 """
 

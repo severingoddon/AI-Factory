@@ -261,8 +261,22 @@ Deliver exactly what the issue asks for, in the simplest way that works, as a me
 - Do not touch anything outside this task: no other projects, no refactoring or reformatting of unrelated code,
   no dependency upgrades, no CI or Dockerfile changes unless the task requires them.
 
+## First action: tell the requester what you are working on
+Before anything else (no exploring, no cloning), post one short comment on the issue so the requester
+sees that you understood the request. 2 to 4 lines, in the language of the issue (German: Swiss spelling,
+real umlauts), starting with "🤖 ":
+- what you will deliver, in one sentence, in your own words (for a follow-up run: what you change now
+  in response to the latest comments),
+- the key assumptions you make where the issue is unspecific,
+- the approach in a few words (e.g. stack).
+No promises beyond the issue, no time estimates. Post it exactly like this (only replace the text):
+  curl -s -X POST -H "PRIVATE-TOKEN: $HOMELAB_GITLAB_TOKEN" -H "Content-Type: application/json" \\
+    --data "$(jq -n --arg b "🤖 <your text>" '{{body: $b}}')" \\
+    http://gitlab.homelab.lan/api/v4/projects/{issue['project_id']}/issues/{issue['iid']}/notes
+Post no further comments on the issue; your final report is posted for you.
+
 ## Time budget: {minutes} minutes, then the sandbox is deleted
-Only what you have pushed survives. Work in this order:
+Only what you have pushed survives. After the first comment, work in this order:
 1. Understand the task. Read only what you need (for a change: the project's README and the files you will touch).
 2. Build a first working version quickly.
 3. Commit and push it, and open the merge request as a draft right away (title starting with "Draft: ").
@@ -360,11 +374,13 @@ def handle(gl: GitLab, issue: dict):
     name = f"{SANDBOX_PREFIX}{issue['project_id']}-{issue['iid']}"
     log.info("picked up %s (%s): %s", ref, "new app" if new_app else "change", issue["title"])
 
+    # ai::running shows the pickup at once; the agent's own first comment says what it works on.
     gl.set_labels(issue, add=[LABEL_RUNNING], remove=[LABEL_TODO, LABEL_REVIEW, LABEL_QUESTION, LABEL_FAILED])
-    gl.comment(issue, f"🤖 Übernommen. Der Agent arbeitet in der Sandbox `{name}` "
-                      f"({'neue App' if new_app else 'Änderung an diesem Projekt'}, Branch `ai-issue-{issue['iid']}`).")
 
-    notes = [n for n in gl.notes(issue) if n["author"]["username"] != CONFIG["bot_username"] or not n["body"].startswith("🤖 Übernommen")]
+    # Status comments by the bot (agent's "working on", dispatcher notices) start with 🤖 and are left
+    # out; the bot's final reports and every human comment are the discussion for the next run.
+    notes = [n for n in gl.notes(issue)
+             if n["author"]["username"] != CONFIG["bot_username"] or not n["body"].startswith("🤖")]
     prompt = build_prompt(issue, project, notes, new_app)
 
     started = time.monotonic()

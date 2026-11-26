@@ -62,6 +62,12 @@ const exts = (process.env.FACTORY_EXTENSIONS ?? "")
   .filter(Boolean)
   .flatMap((e) => ["-e", `${SHARE}/extensions/${e}`]);
 
-const child = spawn("pi", [...exts, "--provider", "spark", "--model", id, ...process.argv.slice(2)], { stdio: "inherit" });
+// In print mode Pi reads stdin until EOF. `openshell sandbox create -- …` keeps stdin open,
+// so Pi would wait forever without ever calling the LLM. Headless runs get no stdin.
+const args = process.argv.slice(2);
+const headless = args.includes("-p") || args.includes("--print");
+const child = spawn("pi", [...exts, "--provider", "spark", "--model", id, ...args], {
+  stdio: [headless ? "ignore" : "inherit", "inherit", "inherit"],
+});
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child.kill(sig));
 child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));

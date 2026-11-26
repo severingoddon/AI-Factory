@@ -328,8 +328,17 @@ The issue below, filed in the factory project, asks for a new application.
 ```
 {NEW_APP_CI.format(registry=CONFIG['registry'])}```
    If the app has a web UI, serve it on port 8080 inside the container and add a GET /healthz endpoint that returns 200.
+   The container must run as any non-root user (it is started as UID 10001 with a read-only root filesystem;
+   only /tmp is writable), so do not write into the app's own files at runtime.
+   Add deploy/values.yaml, which makes ArgoCD deploy the app automatically after the merge:
+```
+port: 8080            # port the app listens on in the container
+healthPath: /healthz  # returns 200 when the app is healthy
+```
+   Set service.nodePort only if the issue names a port. Without it Kubernetes picks a free one.
 5. Follow the order from "Time budget": early draft MR into main, then iterate.
-Deployment to the cluster is not your job; say in the MR description that the app still needs a deployment.
+After the merge the app is deployed automatically as ArgoCD application app-<project-path> in namespace
+<project-path>; mention that in the MR description.
 """
     else:
         task = f"""## Task: change an existing project

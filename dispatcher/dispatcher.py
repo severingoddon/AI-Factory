@@ -57,6 +57,7 @@ CONFIG = {
     "providers": [p.strip() for p in env("SANDBOX_PROVIDERS", "pi-spark,pi-homelab-gitlab").split(",") if p.strip()],
     "thinking": env("PI_THINKING", "medium"),
     "registry": env("REGISTRY", "registry.homelab.lan:30500"),
+    "worker_ip": env("WORKER_IP", "192.0.2.202"),  # any worker serves every NodePort
 }
 
 LABEL_TODO, LABEL_RUNNING = "ai::todo", "ai::running"
@@ -217,6 +218,7 @@ def run_sandbox(name: str, prompt: str) -> tuple[int | None, str]:
 
 NEW_APP_CI = """stages:
   - build
+  - deploy
 
 variables:
   IMAGE: {registry}/apps/<project-path>
@@ -231,6 +233,27 @@ build-image:
     - docker push "$IMAGE:latest"
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
+
+# ArgoCD deploys the app (ApplicationSet homelab-apps); this job only tells GitLab where it runs,
+# so the MR shows "Deployed to production" with a link and Operate > Environments lists the URL.
+environment-url:
+  stage: deploy
+  tags:
+    - docker
+  script:
+    - PORT=$(sed -n 's/^[[:space:]]*nodePort:[[:space:]]*\\([0-9]*\\).*/\\1/p' deploy/values.yaml | head -1)
+    - echo "APP_URL=http://{worker_ip}:$PORT" > deploy.env
+    - cat deploy.env
+  artifacts:
+    reports:
+      dotenv: deploy.env
+  environment:
+    name: production
+    url: $APP_URL
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      exists:
+        - deploy/values.yaml
 """
 
 
@@ -326,7 +349,7 @@ The issue below, filed in the factory project, asks for a new application.
 4. On branch "{branch}" build the app: source, a short README (what it is, how to run it), a Dockerfile, and exactly this .gitlab-ci.yml
    (replace <project-path>, change nothing else; no need to look at other projects for examples):
 ```
-{NEW_APP_CI.format(registry=CONFIG['registry'])}```
+{NEW_APP_CI.format(registry=CONFIG['registry'], worker_ip=CONFIG['worker_ip'])}```
    If the app has a web UI, serve it on port 8080 inside the container and add a GET /healthz endpoint that returns 200.
    The container must run as any non-root user (it is started as UID 10001 with a read-only root filesystem;
    only /tmp is writable), so do not write into the app's own files at runtime.
@@ -334,11 +357,14 @@ The issue below, filed in the factory project, asks for a new application.
 ```
 port: 8080            # port the app listens on in the container
 healthPath: /healthz  # returns 200 when the app is healthy
+service:
+  nodePort: <31000 + the new project's numeric id>   # e.g. project id 23 -> 31023
 ```
-   Set service.nodePort only if the issue names a port. Without it Kubernetes picks a free one.
+   Use exactly 31000 + project id unless the issue names a port (that keeps ports unique without checking).
 5. Follow the order from "Time budget": early draft MR into main, then iterate.
-After the merge the app is deployed automatically as ArgoCD application app-<project-path> in namespace
-<project-path>; mention that in the MR description.
+After the merge the app is deployed automatically (ArgoCD application app-<project-path>, namespace
+<project-path>) and reachable at http://{CONFIG['worker_ip']}:<nodePort>. Put that URL into the MR description
+and the final report.
 """
     else:
         task = f"""## Task: change an existing project

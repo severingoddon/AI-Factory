@@ -1,82 +1,126 @@
-# AI Factory
+# AI Factory: from GitLab issue to running app, fully self-hosted
 
-GitLab issue in, running app out, on my own hardware.
+**Describe an app in a GitLab issue. An autonomous coding agent builds it in a sandbox on a Kubernetes cluster, opens a merge request, and after one click on "Merge" the app is live. Model, code and data never leave the homelab.**
 
-I write an issue with the label `ai::todo`. A dispatcher in my Kubernetes cluster picks it up and
-starts an OpenShell sandbox with the Pi coding agent (the [pidev](../../pidev) setup, without the
-virtual desktop). The agent builds the app with a model on my DGX Spark, comments on the issue and
-opens a merge request. I merge, and ArgoCD deploys the app to the cluster.
+![Kubernetes](https://img.shields.io/badge/Kubernetes-Talos-326CE5?logo=kubernetes&logoColor=white)
+![Sandbox](https://img.shields.io/badge/sandbox-NVIDIA%20OpenShell-76B900?logo=nvidia)
+![LLM](https://img.shields.io/badge/LLM-vLLM%20on%20DGX%20Spark-76B900)
+![Agent](https://img.shields.io/badge/agent-Pi-6E56CF)
+![GitLab](https://img.shields.io/badge/CI-GitLab-FC6D26?logo=gitlab&logoColor=white)
+![ArgoCD](https://img.shields.io/badge/CD-Argo%20CD-EF7B4D?logo=argo&logoColor=white)
+![Python](https://img.shields.io/badge/Python-stdlib-3776AB?logo=python&logoColor=white)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
-## Hardware
+AI Factory turns the issue tracker into the interface to a software team that consists of one AI agent. It is the cluster version of [pidev](https://github.com/severingoddon/coding-agent), a sandboxed, self-hosted coding agent: instead of running on a laptop, every task gets its own fresh sandbox in Kubernetes, and the result goes straight into the normal Git workflow.
 
-| What | Where |
+```mermaid
+flowchart LR
+  A["📝 Issue<br/>'Build me a shopping list app'"] --> B["🤖 Agent<br/>writes, tests, pushes"]
+  B --> C["🔀 Merge request<br/>with summary"]
+  C --> D["👤 Human review<br/>Merge"]
+  D --> E["🚀 Live app<br/>URL in GitLab"]
+```
+
+## In short
+
+- **What it does.** A plain-language issue such as *"a small shopping list app where items can be added and checked off"* becomes a working web app with backend, database, container image and deployment within minutes (the example below took 5.5 minutes).
+- **Who stays in control.** The agent can propose, never ship. Every change reaches production only through a merge request that a human merges.
+- **Where it runs.** On own hardware: a five-node Kubernetes cluster on small office PCs and an NVIDIA DGX Spark for the language model. No cloud AI service, no per-token cost, no source code with a third party.
+- **Why it is safe to let an agent loose.** The agent runs in an NVIDIA OpenShell sandbox with default-deny network and filesystem rules. It never sees the real GitLab token, cannot merge, cannot push to `main` and cannot delete anything.
+
+## Example run
+
+Issue in project `ai-factory`, label `ai::todo`:
+
+> **Shopping list**
+> A small web app for a shared shopping list: add items, check them off, delete them. The list must survive restarts.
+
+What happened, without human involvement until the merge:
+
+| Step | Event |
 |---|---|
-| Kubernetes (Talos) | 6× HP EliteDesk 800 G2 DM with Proxmox: 1 control plane + 4 workers (VMs), 6th box runs GitLab and the CI runner (LXC) |
-| Inference | NVIDIA DGX Spark, vLLM, `nvidia/Qwen3.8-Flash-Next-FP4-Local` (262k context), OpenAI-compatible API on `192.0.2.28:8000` |
-| Git, CI, registry | GitLab CE (`gitlab.homelab.lan`), shell runner with Docker, registry `registry.homelab.lan:30500` in the cluster |
+| 1 | The dispatcher picks up the issue, sets `ai::running` and starts a sandbox |
+| 2 | The agent comments on the issue with a short plan: Node.js server, SQLite, one page to add, check off and delete items |
+| 3 | It creates the GitLab project, writes server, UI, Dockerfile, CI file and deployment values, runs and tests the app inside the sandbox, pushes early and opens a draft merge request |
+| 4 | After 5.5 minutes the merge request is ready (`ai::review`), the report is on the issue, the sandbox is deleted |
+| 5 | *Merge.* CI builds the image, Argo CD deploys it with a persistent volume, the app URL appears in GitLab under *Environments* |
 
-## Flow
+Follow-up work uses the same loop: comment on the issue (*"also show how many items are open"*), set `ai::todo` again, and the agent continues on the same branch and merge request. Features for an existing app are filed as issues in that app's own project.
 
-1. **Issue.** I create an issue with label `ai::todo`:
+## Highlights
+
+| | |
+|---|---|
+| **Issue-driven** | GitLab issues with scoped labels are the whole user interface: `ai::todo` → `ai::running` → `ai::review` / `ai::question` / `ai::failed`. |
+| **Local inference** | vLLM on an NVIDIA DGX Spark serving `Qwen3.8-Flash-Next` (FP4, 262k context) through an OpenAI-compatible API. |
+| **One sandbox per task** | Every run gets a fresh NVIDIA OpenShell sandbox (two pods: policy proxy and agent), deleted afterwards. Nothing carries over between runs except what is in Git. |
+| **Default-deny guardrails** | Landlock filesystem rules, per-binary network allowlist, HTTP method and path rules for the GitLab API, credential injection by the proxy. |
+| **Human in the loop** | The agent opens merge requests; only a human can merge. |
+| **Merge = deploy** | A merge to `main` builds the image and Argo CD deploys it. No deployment repo, no manual step. The live URL is shown in GitLab. |
+| **Apps with state** | Apps that store data get SQLite on a replicated Longhorn volume that survives restarts and redeploys. |
+| **Focused agent** | The prompt enforces the smallest solution that does exactly what was asked, early and frequent pushes, a draft MR first and a 45-minute budget. |
+| **Live view** | `bin/factory-watch` streams the agent's thinking, tool calls and results to a terminal while it works. |
+| **Small footprint** | The dispatcher is ~500 lines of Python standard library. Everything else is configuration of existing open-source tools. |
+
+## How it works
+
+1. **Issue.** An issue with label `ai::todo` is created:
    - in `homelab-apps/ai-factory` → **new app**,
-   - in an app project of `homelab-apps` → **change** to that app.
-2. **Pickup.** The dispatcher polls GitLab every 60 s, takes the oldest `ai::todo` issue (one at a time) and sets `ai::running`.
-3. **Sandbox.** It starts an OpenShell sandbox in the cluster (two pods: supervisor with the policy proxy, agent with Pi) and gives Pi the issue as its task.
-4. **Agent works.** Pi first comments on the issue what it is going to build. Then it creates the project (new app), writes the code, tests it and pushes to branch `ai-issue-<n>`. The model runs on the Spark; web search and page fetch come from services in the cluster.
-5. **Merge request.** Pi opens the MR. The dispatcher posts Pi's report on the issue and sets `ai::review` (or `ai::question` / `ai::failed`). The sandbox is deleted.
-6. **I merge.** Only I can merge; the bot cannot push to `main`.
-7. **CI** builds the image `apps/<app>:<commit-sha>` and registers the URL as GitLab environment `production` (link in the MR and under *Operate → Environments*).
-8. **ArgoCD** (ApplicationSet `homelab-apps`) sees the new commit on `main` within 30 s and deploys it. The app runs at `http://192.0.2.202:<nodePort>`.
-
-Follow-up: comment on the issue and set `ai::todo` again. The next run reads the discussion and continues on the same branch and MR.
+   - in an existing project of the `homelab-apps` group → **change** to that app.
+2. **Pickup.** The dispatcher polls GitLab every 60 s, takes the oldest `ai::todo` issue (one run at a time) and sets `ai::running`.
+3. **Sandbox.** It asks the OpenShell gateway for a sandbox with the agent image, the sandbox policy and two providers (LLM endpoint, GitLab access), and passes the issue and the discussion as the task.
+4. **Agent works.** Pi first comments on the issue what it is going to build. Then it creates the project (new app) or checks out the existing one, writes the code, runs and tests it, and pushes to branch `ai-issue-<n>`. Web search and page fetch come from services in the cluster.
+5. **Merge request.** Pi opens the merge request and ends with a machine-readable `RESULT:` line. The dispatcher posts the agent's report on the issue, sets `ai::review` (or `ai::question` / `ai::failed`) and deletes the sandbox.
+6. **Review and merge.** A human reviews and merges. The bot account cannot.
+7. **CI** builds the image `apps/<app>:<commit-sha>`, pushes it to the cluster registry and registers the app URL as GitLab environment `production`.
+8. **Argo CD** discovers the new commit on `main` within 30 s through an ApplicationSet and deploys it.
 
 ```mermaid
 sequenceDiagram
-  actor Me
+  actor Dev as Developer
   participant GL as GitLab
   participant D as Dispatcher
   participant OS as OpenShell gateway
   participant SB as Sandbox (Pi)
   participant SP as DGX Spark
   participant CI as GitLab CI
-  participant REG as Registry
-  participant AR as ArgoCD
+  participant AR as Argo CD
 
-  Me->>GL: issue with label ai::todo
-  D->>GL: poll (60 s): ai::todo issues?
+  Dev->>GL: issue with label ai::todo
+  D->>GL: poll every 60 s
   D->>GL: label ai::running
-  D->>OS: sandbox create (image, policy, providers)
-  OS->>SB: supervisor + agent pod
+  D->>OS: create sandbox (image, policy, providers)
+  OS->>SB: start proxy + agent pod
   SB->>GL: comment "I am building …"
-  loop until done
+  loop until done (max. 45 min)
     SB->>SP: LLM requests
-    SB->>SB: write code, run tests
+    SB->>SB: write code, run, test
+    SB->>GL: push branch ai-issue-n, draft MR
   end
-  SB->>GL: create project, push branch ai-issue-n, open MR
-  D->>GL: post report, label ai::review
+  SB-->>D: RESULT: MR <url>
+  D->>GL: report, label ai::review
   D->>OS: delete sandbox
-  Me->>GL: merge MR
+  Dev->>GL: review + merge
   GL->>CI: pipeline on main
-  CI->>REG: push apps/app:sha
-  CI->>GL: environment production = URL
-  AR->>GL: poll (30 s): projects with deploy/values.yaml, latest commit
-  AR->>AR: Application app-name, image tag = sha
-  AR->>REG: pod pulls image, app runs
+  CI->>CI: build + push image apps/app:sha
+  CI->>GL: environment production = app URL
+  AR->>GL: poll: projects with deploy/values.yaml
+  AR->>AR: sync Application app-name (image tag = sha)
 ```
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  ME([Me])
+  DEV([Developer])
 
-  subgraph GITLAB["GitLab (LXC on Proxmox)"]
+  subgraph GITLAB["GitLab CE (LXC on Proxmox)"]
     ISSUES["Issues<br/>ai::todo / running / review"]
     REPOS["homelab-apps/*<br/>code + deploy/values.yaml"]
-    RUNNER["CI runner (Docker)"]
+    RUNNER["CI runner"]
   end
 
-  subgraph CLUSTER["Talos Kubernetes cluster"]
+  subgraph CLUSTER["Kubernetes cluster (Talos)"]
     subgraph NSAF["ns ai-factory"]
       DISP["dispatcher"]
       SX["SearXNG"]
@@ -90,97 +134,137 @@ flowchart LR
     subgraph NSARGO["ns argocd"]
       AS["ApplicationSet<br/>homelab-apps"]
     end
-    REG["registry"]
-    APP["ns of the app<br/>Deployment + Service<br/>(+ volume /data)"]
+    REG["container registry"]
+    APP["one namespace per app<br/>Deployment + Service<br/>(+ Longhorn volume)"]
   end
 
-  SPARK["DGX Spark<br/>vLLM Qwen3.8"]
+  SPARK["NVIDIA DGX Spark<br/>vLLM"]
   NET(("Internet"))
 
-  ME -- "issue / merge" --> ISSUES
+  DEV -- "issue / merge" --> ISSUES
   DISP -- "poll, labels, comments" --> ISSUES
   DISP -- "create / delete sandbox" --> GW
   GW --> SUP & AG
   AG -- "all traffic" --> SUP
   SUP -- "LLM" --> SPARK
-  SUP -- "git, API (token injected)" --> REPOS
-  SUP -- "web_search / web_fetch" --> SX & FE
+  SUP -- "git + API, token injected" --> REPOS
+  SUP -- "search / fetch" --> SX & FE
   SX & FE --> NET
   REPOS -- "merge to main" --> RUNNER
   RUNNER -- "image" --> REG
-  AS -- "poll repos" --> REPOS
+  AS -- "discover repos" --> REPOS
   AS -- "deploy" --> APP
-  APP -- "pull image" --> REG
+  APP -- "pull" --> REG
 ```
 
-## Components
+### Components
 
-| Component | What it does | Code / config | Runs in |
-|---|---|---|---|
-| Dispatcher | Polls `ai::todo`, builds the agent prompt, runs the sandbox, posts the report, sets labels | `dispatcher/dispatcher.py` (prompt: `build_prompt`) | ns `ai-factory` |
-| Sandbox image | Pi 1.4.0, extension `web`, model profiles, start script `pi-factory` | `sandbox/` | ns `openshell` (per run) |
-| Sandbox policy | Filesystem (Landlock) and network allowlist per binary | `policies/sandbox-policy.yaml` | OpenShell |
-| Providers | `pi-spark` (LLM endpoint), `pi-homelab-gitlab` (GitLab as bot `factory`, token injected by the proxy) | `policies/pi-*.yaml` | OpenShell gateway |
-| SearXNG, fetch | Web search and page → Markdown for the agent | `fetch/`, chart `homelab-deployments/ai-factory` | ns `ai-factory` |
-| OpenShell gateway | Creates sandboxes as pods (Kubernetes driver) | app `openshell` in `infrastructure/argocd-apps` | ns `openshell` |
-| ApplicationSet `homelab-apps` | One ArgoCD app per project with `deploy/values.yaml` | `infrastructure/argocd-apps`: `helm/argocd-apps/templates/appsets/`, chart `charts/homelab-app` | ns `argocd` |
+| Component | Role | Code / config |
+|---|---|---|
+| **Dispatcher** | Polls `ai::todo`, builds the agent prompt from issue and discussion, runs the sandbox through the OpenShell CLI, parses the result, posts the report, sets labels, cleans up orphaned sandboxes after restarts | `dispatcher/dispatcher.py` (prompt: `build_prompt`) |
+| **Sandbox image** | Pi coding agent, web search extension, model profiles, start script `pi-factory` that discovers the served model and starts Pi headless | `sandbox/` |
+| **Sandbox policy** | Filesystem (Landlock) and network allowlist per binary | `policies/sandbox-policy.yaml` |
+| **Providers** | `pi-spark` (LLM endpoint), `pi-homelab-gitlab` (GitLab as bot user, token injected by the proxy, API rules per method and path) | `policies/pi-*.yaml` |
+| **SearXNG + fetch** | Private web search, and page → Markdown conversion with an SSRF guard | `fetch/` |
+| **OpenShell gateway** | Creates sandboxes as pods (Kubernetes driver, agent-sandbox CRD) | Helm chart from NVIDIA |
+| **ApplicationSet** | One Argo CD application per project that contains `deploy/values.yaml`, using a shared Helm chart | Argo CD config repo |
+
+### Infrastructure
+
+| Layer | What |
+|---|---|
+| Compute | 6 × HP EliteDesk 800 G2 mini PCs (i5-6500T) with Proxmox: Talos Kubernetes with 1 control plane and 4 workers, the sixth box runs GitLab and the CI runner |
+| Inference | NVIDIA DGX Spark, vLLM, `Qwen3.8-Flash-Next` FP4 with 262k context |
+| Storage | Longhorn, replicated across the workers |
+| Networking | Flannel plus `kube-network-policies` to enforce NetworkPolicies |
+| Delivery | GitLab CE with shell runner, in-cluster registry, Argo CD (app of apps + ApplicationSet) |
+
+## Security model
+
+An autonomous agent with shell access and Git credentials is only acceptable with hard limits that do not depend on the model behaving well.
+
+| Layer | Limit |
+|---|---|
+| **GitLab account** | The bot user is Developer in one group only: it can create projects, push branches and open merge requests. It cannot merge and cannot push to `main` (except the first commit of a new, empty project). |
+| **Sandbox network** | Default deny. Allowed: the LLM endpoint, GitLab (read, create project, merge requests and comments; no DELETE, no merge), the in-cluster search services, PyPI, npm and GitHub read-only. Each rule is bound to specific binaries. |
+| **Sandbox filesystem** | Landlock: writable only `/sandbox` and `/tmp`, system paths read-only. Runs as an unprivileged user with seccomp. |
+| **Secrets** | Inside the sandbox the GitLab token is a placeholder. The OpenShell proxy replaces it on the way out, so the agent cannot print, copy or exfiltrate it. |
+| **Cluster** | NetworkPolicies are enforced. The search services can reach only the public internet, not the LAN. The dispatcher may talk only to DNS, GitLab and the OpenShell gateway. |
+| **Deployment** | Argo CD project for generated apps: only Deployment, Service and PersistentVolumeClaim, no system namespaces. Containers run as non-root with a read-only root filesystem. |
+| **Human review** | Every change goes through a merge. `Dockerfile` and `.gitlab-ci.yml` deserve the closest look, because they run on the CI runner after the merge. |
 
 ## Deploying an app
 
-A project in `homelab-apps` is deployed automatically when it contains `deploy/values.yaml`:
+Every project in the `homelab-apps` group that contains `deploy/values.yaml` is deployed automatically. The file is the whole deployment configuration:
 
 ```yaml
 port: 8080              # port in the container
 healthPath: /healthz    # returns 200 when healthy
 service:
-  nodePort: 31019       # convention: 31000 + GitLab project id → http://192.0.2.202:31019
-persistence:            # optional: Longhorn volume at /data (e.g. SQLite), survives restarts and deploys
-  enabled: true
+  nodePort: 31019       # convention: 31000 + GitLab project id
+persistence:            # optional: Longhorn volume at /data (e.g. SQLite),
+  enabled: true         # survives restarts and redeploys
   size: 1Gi
 ```
 
-- Image tag = 8-char commit SHA of `main` (= what CI pushes). No deployment repo, no image updater.
-- The container runs as UID 10001 with a read-only root filesystem; writable are `/tmp` (wiped) and `/data` (with persistence).
-- Removing `deploy/values.yaml` removes the app; the data volume is kept.
-- Not covered: separate databases (Postgres), several containers, ingress, secrets. Such apps use the classic way (own repo in `homelab-deployments`).
+- **Image tag** = 8-character commit SHA of `main`, exactly what CI pushes. Argo CD gets the SHA from the ApplicationSet generator, so no image updater and no deployment repo are needed.
+- **Runtime contract:** UID 10001, read-only root filesystem, writable `/tmp` (wiped on restart) and `/data` (with persistence).
+- **Removing** `deploy/values.yaml` removes the app. The data volume is kept.
+- **Out of scope:** separate database servers, multiple containers, ingress, secrets. Such apps use a classic deployment repository.
 
-The agent adds `deploy/values.yaml`, the CI file with the `environment-url` job and the port convention to every new app.
+The agent adds `deploy/values.yaml`, the CI file and the port convention to every new app on its own.
 
-## Guardrails
+## Design decisions
 
-| Layer | Limit |
+| Decision | Why |
 |---|---|
-| GitLab | Bot `factory` is Developer in `homelab-apps` only: can create projects, push branches, open MRs; cannot push to `main` (except the first commit of an empty project) or merge |
-| Sandbox network | Default deny. Allowed: Spark, GitLab (API limited to read, create project, MR, comments; no DELETE, no merge), SearXNG/fetch, PyPI, npm, GitHub read |
-| Sandbox secrets | GitLab token is a placeholder inside the sandbox; the OpenShell proxy injects it |
-| Cluster | NetworkPolicies enforced (`kube-network-policies`); fetch/SearXNG reach only the public internet |
-| Deployment | AppProject `homelab-apps`: only Deployment, Service, PVC; no system or infra namespaces |
-| Me | Every change goes through my merge. Review `.gitlab-ci.yml` and `Dockerfile`: they run on the CI runner after the merge |
+| **Polling instead of webhooks** | No inbound connection into the cluster, no webhook secret, survives restarts. 60 s latency is irrelevant for runs that take minutes. |
+| **One run at a time** | One GPU, one model. Parallel runs would only share the same tokens per second. |
+| **A fresh sandbox per run** | No state leaks between tasks. Everything worth keeping is in Git, so a crashed run loses nothing that was pushed. |
+| **Early push, draft MR first** | A run that hits the time limit still leaves reviewable work behind. |
+| **Smallest solution in the prompt** | Without it, the agent tends to over-deliver: extra features, test frameworks, scope creep. Assumptions and possible next steps go into the MR instead of into code. |
+| **ApplicationSet with SCM generator** | Merge = deploy without an extra repository: Argo CD discovers projects and commit SHAs directly from GitLab. |
+| **SQLite on a volume** | Covers small apps with state without operating a database server per app. |
+| **Dispatcher in plain Python** | No dependencies to update, easy to read; the orchestration logic fits in one file. |
 
 ## Operations
 
 | Task | How |
 |---|---|
-| Watch a run live | `bin/factory-watch` (thinking, tool calls, results; `-a` unshortened) |
-| Change the agent's behaviour | `dispatcher/dispatcher.py` → push (CI builds the image) → set the tag in `homelab-deployments/ai-factory/settings/dev/home/home-ai-factory-helm-values.yaml`. Only when no agent is running: a dispatcher restart aborts the run |
-| Stop a run | `kubectl -n ai-factory exec deploy/dispatcher -- openshell -g cluster sandbox delete <sandbox>` |
-| Limits | One run at a time, 45 min per run, then the sandbox is deleted (pushed work survives in the MR) |
+| Watch a run live | `bin/factory-watch` (`-a` for unshortened output) |
+| Change the agent's behaviour | Edit `build_prompt` in `dispatcher/dispatcher.py`, push (CI builds the image), set the new tag in the deployment values. Roll out only while no run is active. |
+| Stop a run | `openshell sandbox delete <sandbox>` from the dispatcher pod |
+| Limits | One run at a time, 45 minutes per run, then the sandbox is deleted (pushed work survives in the MR) |
+| Publish this repository | `bin/publish-github` mirrors the internal GitLab repository to GitHub with host names, IPs and e-mail addresses replaced, and refuses to push if a denylist check or `gitleaks` finds anything |
 
-Secrets created by hand (not in git): `ai-factory/factory-gitlab` (bot PAT), `ai-factory/openshell-client-tls` (copy from `openshell`), `ai-factory/searxng`, `openshell/openshell-kek`, `argocd/gitlab-scm-token` (read-only group token for the ApplicationSet).
+## Lessons learned
 
-Known pitfalls:
-
-- The OpenShell proxy drops requests whose path contains `%2F`. The agent uses numeric project IDs and branch names without a slash.
-- A Developer cannot use `initialize_with_readme`; group `homelab-apps` allows Developers the first push to an empty project (`developer_can_initial_push`).
-- The OpenShell CLI in the dispatcher needs `ssh`; `pi -p` needs a closed stdin.
+- **The OpenShell proxy drops paths containing `%2F`.** The agent addresses GitLab projects by numeric ID and uses branch names without slashes.
+- **A Developer cannot use `initialize_with_readme`.** The group allows Developers the first push into an empty project instead.
+- **`pi -p` waits for stdin.** Headless runs need a closed stdin.
+- **The OpenShell CLI needs an `ssh` client** to attach to a sandbox.
+- **Scope has to be prompted explicitly.** The first versions built far more than asked and pushed nothing until the end. Time budget, early draft MR and "smallest solution" fixed both.
 
 ## Repository layout
 
 | Path | Content |
 |---|---|
-| `dispatcher/` | Dispatcher (Python, stdlib) and its Dockerfile (OpenShell CLI, ssh) |
-| `sandbox/` | Sandbox image: Pi, extensions, model profiles, `pi-factory` |
+| `dispatcher/` | Dispatcher (Python standard library) and its image (OpenShell CLI, ssh) |
+| `sandbox/` | Agent image: Pi, extensions, model profiles, `pi-factory` |
 | `policies/` | OpenShell sandbox policy and provider profiles |
 | `fetch/` | Page fetch service (from pidev) |
 | `bin/factory-watch` | Live view of a running agent |
+| `bin/publish-github` | Scrubbed mirror to GitHub |
 | `.gitlab-ci.yml` | Builds the dispatcher, sandbox and fetch images |
+
+The Kubernetes manifests (Helm chart for dispatcher, SearXNG and fetch, the OpenShell installation and the Argo CD ApplicationSet) live in separate infrastructure repositories.
+
+## Related
+
+- [pidev](https://github.com/severingoddon/coding-agent): the same agent setup for local use on a Mac, with long-term memory and computer use.
+- [Pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)
+- [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell)
+
+## License
+
+[MIT](LICENSE)

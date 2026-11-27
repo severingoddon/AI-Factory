@@ -214,19 +214,6 @@ persistence:            # optional: Longhorn volume at /data (e.g. SQLite),
 
 The agent adds `deploy/values.yaml`, the CI file and the port convention to every new app on its own.
 
-## Design decisions
-
-| Decision | Why |
-|---|---|
-| **Polling instead of webhooks** | No inbound connection into the cluster, no webhook secret, survives restarts. 60 s latency is irrelevant for runs that take minutes. |
-| **One run at a time** | One GPU, one model. Parallel runs would only share the same tokens per second. |
-| **A fresh sandbox per run** | No state leaks between tasks. Everything worth keeping is in Git, so a crashed run loses nothing that was pushed. |
-| **Early push, draft MR first** | A run that hits the time limit still leaves reviewable work behind. |
-| **Smallest solution in the prompt** | Without it, the agent tends to over-deliver: extra features, test frameworks, scope creep. Assumptions and possible next steps go into the MR instead of into code. |
-| **ApplicationSet with SCM generator** | Merge = deploy without an extra repository: Argo CD discovers projects and commit SHAs directly from GitLab. |
-| **SQLite on a volume** | Covers small apps with state without operating a database server per app. |
-| **Dispatcher in plain Python** | No dependencies to update, easy to read; the orchestration logic fits in one file. |
-
 ## Operations
 
 | Task | How |

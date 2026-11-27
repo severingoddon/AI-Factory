@@ -1,0 +1,45 @@
+#!/bin/zsh
+# Publish a scrubbed copy of this repo (full history) to GitHub.
+#
+# Clones main from GitLab, rewrites every commit with git filter-repo (publish/replacements.txt:
+# homelab IPs and host names → placeholders, publish/mailmap: author e-mail → GitHub noreply),
+# drops publish/ itself, then refuses to push if gitleaks or publish/denylist.txt find anything.
+# filter-repo is deterministic, so each publish is a fast-forward of the previous one.
+#
+#   bin/publish-github          check and push
+#   bin/publish-github --dry    check only, keep the scrubbed clone for inspection
+#
+# Needs: git-filter-repo, gitleaks (brew install git-filter-repo gitleaks)
+set -euo pipefail
+
+SRC=${SRC:-http://192.0.2.208/homelab-apps/ai-factory.git}
+DST=${DST:-https://github.com/severingoddon/AI-Factory.git}
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+WORK=$(mktemp -d)
+DRY=${1:-}
+
+echo "→ clone $SRC (main) to $WORK"
+git clone -q --single-branch --branch main "$SRC" "$WORK/repo"
+cd "$WORK/repo"
+
+echo "→ rewrite history"
+git filter-repo --quiet --force \
+  --path publish --invert-paths \
+  --replace-text "$ROOT/publish/replacements.txt" \
+  --replace-message "$ROOT/publish/replacements.txt" \
+  --mailmap "$ROOT/publish/mailmap"
+
+echo "→ check: denylist over all commits (content, messages, authors)"
+if { git log --all -p --format='%an <%ae>%n%cn <%ce>%n%B'; } | grep -inE -f "$ROOT/publish/denylist.txt"; then
+  echo "✗ denylist hit, nothing pushed ($WORK/repo)"; exit 1
+fi
+
+echo "→ check: gitleaks over all commits"
+gitleaks git --no-banner --redact . || { echo "✗ gitleaks finding, nothing pushed ($WORK/repo)"; exit 1; }
+
+echo "✓ clean: $(git rev-list --count HEAD) commits, head $(git rev-parse --short HEAD)"
+if [[ "$DRY" == "--dry" ]]; then
+  echo "dry run, scrubbed clone: $WORK/repo"; exit 0
+fi
+git push "$DST" HEAD:main
+rm -rf "$WORK"

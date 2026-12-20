@@ -56,6 +56,10 @@ CONFIG = {
     "policy": env("SANDBOX_POLICY", "/app/policies/sandbox-policy.yaml"),
     "providers": [p.strip() for p in env("SANDBOX_PROVIDERS", "pi-spark,pi-homelab-gitlab").split(",") if p.strip()],
     "thinking": env("PI_THINKING", "medium"),
+    # Subagents running at the same time. Passed to the sandbox at start; the agent cannot change it.
+    "max_subagents": int(env("MAX_SUBAGENTS", "10")),
+    # Pi tool selection for the orchestrator: without edit/write it has to delegate file changes
+    "orchestrator_tools": env("ORCHESTRATOR_TOOLS", "-edit,-write"),
     "registry": env("REGISTRY", "registry.homelab.lan:30500"),
     "worker_ip": env("WORKER_IP", "192.0.2.202"),  # any worker serves every NodePort
 }
@@ -198,7 +202,10 @@ def run_sandbox(name: str, prompt: str) -> tuple[int | None, str]:
            "--from", CONFIG["sandbox_image"], "--policy", CONFIG["policy"]]
     for p in CONFIG["providers"]:
         cmd += ["--provider", p]
-    cmd += ["--", "pi-factory", "--thinking", CONFIG["thinking"], "-p", prompt]
+    cmd += ["--", "pi-factory", "--max-subagents", str(CONFIG["max_subagents"]), "--thinking", CONFIG["thinking"]]
+    if CONFIG["orchestrator_tools"]:
+        cmd += ["--tools", CONFIG["orchestrator_tools"]]
+    cmd += ["-p", prompt]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                             text=True, start_new_session=True)
     try:
@@ -267,10 +274,33 @@ def build_prompt(issue: dict, project: dict, notes: list[dict], new_app: bool) -
     minutes = CONFIG["run_timeout"] // 60
     mr_list = f"GET /projects/<id>/merge_requests?source_branch={branch}&state=opened"
 
-    common = f"""You are the AI Factory agent. You work alone; nobody can answer questions during the run.
+    max_sub = CONFIG["max_subagents"]
+    common = f"""You are the AI Factory agent, the orchestrator of a run. Nobody can answer questions during the run.
 
 ## Your job in one sentence
 Deliver exactly what the issue asks for, in the simplest way that works, as a merge request. Nothing more.
+
+## You are the orchestrator
+You plan, coordinate and check. You never write code, tests or docs yourself: every piece of work goes to a
+subagent (tool `subagent`). Subagents are agents like you with a fresh context; you get only their reports back.
+- Limit: at most {max_sub} subagents at the same time. It is fixed for this run; a call that exceeds it fails. Plan with it.
+- Plan first: split the work into tasks, one subagent per task. Every task description must be self-contained,
+  because the subagent knows nothing about the issue, the plan or the other tasks: what to build, which files,
+  the conventions and constraints from this prompt that apply (ports, /data, runtime contract, scope), how to verify it.
+- Tasks that do not depend on each other and touch different files run in parallel in one subagent call
+  (isolated, the default). Tasks that build on each other run one after another.
+- Effort per task by difficulty: off for trivial edits, low for docs, config and deploy files,
+  medium for ordinary code and tests, high for hard bugs or tricky logic.
+- Read the reports, not the files. Check results with cheap commands (git log, git diff --stat, running the tests
+  or the app), not by reading code.
+- Merging: isolated subagents commit on local branches "{branch}-<name>". Merge each into "{branch}" (the result
+  shows the command). On a conflict run `git merge --abort` and give one non-isolated subagent the task to merge
+  that branch and resolve the conflict.
+- Only you push, and only "{branch}" (plus the first README commit of a new project). Only you talk to GitLab:
+  the first comment, creating the project, the merge request.
+- What you do yourself: git, the GitLab API calls, the one-line README of a new project, the MR description.
+- If a subagent fails or its report shows a problem, give a follow-up task to a subagent with the report as context.
+- Each subagent gets 20 minutes by default (parameter minutes, at most 40). Keep the overall time budget in mind.
 
 ## Scope: do exactly what is asked
 - Implement only what the issue (and, in a follow-up run, the latest comments) explicitly asks for.
@@ -300,16 +330,15 @@ Post no further comments on the issue; your final report is posted for you.
 
 ## Time budget: {minutes} minutes, then the sandbox is deleted
 Only what you have pushed survives. After the first comment, work in this order:
-1. Understand the task. Read only what you need (for a change: the project's README and the files you will touch).
-2. Build a first working version quickly.
-3. Commit and push it, and open the merge request as a draft right away (title starting with "Draft: ").
-4. Test, fix, and commit + push after every meaningful step (small commits, clear messages).
+1. Understand the task. Read only what you need (for a change: the project's README and the list of files).
+2. Plan the tasks and let subagents build a first working version quickly.
+3. Merge, push, and open the merge request as a draft right away (title starting with "Draft: ").
+4. Let subagents test and fix; merge and push after every meaningful step.
 5. When done: update the MR (PUT /projects/<id>/merge_requests/<iid>) with the final description and the title without "Draft: ".
 Aim to have a pushed, working draft within the first third of the time budget.
 
 ## How to work efficiently
-- Write code directly into the files with your tools. Do not draft whole files in your thinking first.
-- Keep files small and focused; prefer editing over rewriting.
+- Keep your own context small: delegate, read reports, check with commands.
 - Do not change the git identity (no git config user.name / user.email); it is preset.
 
 ## Environment

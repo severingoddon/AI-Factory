@@ -198,13 +198,13 @@ def delete_stale_sandboxes():
 NOISE = re.compile(r"^\s*(\[\d+(\.\d+)?s\]|Created sandbox:|✓ Deleted sandbox|pi-factory: )")
 
 
-def run_sandbox(name: str, prompt: str) -> tuple[int | None, str]:
+def run_sandbox(name: str, prompt: str, run_id: str) -> tuple[int | None, str]:
     """Runs Pi headless in a fresh sandbox and returns (exit code or None on timeout, output)."""
     cmd = ["openshell", "-g", CONFIG["gateway"], "sandbox", "create", "--name", name, "--no-keep",
            "--from", CONFIG["sandbox_image"], "--policy", CONFIG["policy"]]
     for p in CONFIG["providers"]:
         cmd += ["--provider", p]
-    cmd += ["--", "pi-factory", "--run-id", name, "--max-subagents", str(CONFIG["max_subagents"]),
+    cmd += ["--", "pi-factory", "--run-id", run_id, "--max-subagents", str(CONFIG["max_subagents"]),
             "--thinking", CONFIG["thinking"]]
     if CONFIG["orchestrator_tools"]:
         cmd += ["--tools", CONFIG["orchestrator_tools"]]
@@ -482,10 +482,12 @@ def handle(gl: GitLab, issue: dict):
              if n["author"]["username"] != CONFIG["bot_username"] or not n["body"].startswith("🤖")]
     prompt = build_prompt(issue, project, notes, new_app)
 
-    view_event(name, "run_start", issue["title"], title=issue["title"], url=issue["web_url"], issue=ref,
+    # The sandbox name is the same for every run of an issue; the view needs one id per run.
+    run_id = f"{name}-{time.strftime('%m%d-%H%M%S')}"
+    view_event(run_id, "run_start", issue["title"], title=issue["title"], url=issue["web_url"], issue=ref,
                kind="new app" if new_app else "change", max_subagents=CONFIG["max_subagents"])
     started = time.monotonic()
-    code, output = run_sandbox(name, prompt)
+    code, output = run_sandbox(name, prompt, run_id)
     minutes = (time.monotonic() - started) / 60
     report = clean_output(output)
     log.info("finished %s: exit=%s after %.1f min", ref, code, minutes)
@@ -499,7 +501,7 @@ def handle(gl: GitLab, issue: dict):
             kind = "FAILED"
             detail = f"Agent endete mit Exit-Code {code}"
 
-    view_event(name, "run_end", detail, result=kind, minutes=round(minutes, 1))
+    view_event(run_id, "run_end", detail, result=kind, minutes=round(minutes, 1))
     label = {"MR": LABEL_REVIEW, "QUESTION": LABEL_QUESTION}.get(kind, LABEL_FAILED)
     footer = {
         "MR": "Bitte reviewen und mergen. Für Änderungen: kommentieren und wieder `ai::todo` setzen.",

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory View</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+<body>
+<div class="wrap">
+  <header class="head">
+    <div>
+      <div class="eyebrow"><span class="live" id="live"><i></i><span id="liveText">Connecting …</span></span></div>
+      <h1>Factory View</h1>
+      <p class="lede">What the AI Factory is doing right now: each run is an issue, its orchestrator and the subagents it starts. Pick a run on the left; finished runs can be replayed.</p>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span class="kpi-v" id="kRunning">0</span><span class="kpi-l">runs active</span></div>
+      <div class="kpi"><span class="kpi-v" id="kAgents">0</span><span class="kpi-l">agents working</span></div>
+      <div class="kpi"><span class="kpi-v" id="kLLM">0</span><span class="kpi-l">LLM requests in flight</span></div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="panel runs">
+      <h2>Runs</h2>
+      <ul id="runList" class="run-list"></ul>
+      <p class="hint" id="runEmpty">No runs yet. Set <code>ai::todo</code> on an issue.</p>
+    </aside>
+
+    <main class="main">
+      <section class="panel" id="runHead" hidden>
+        <div class="run-head">
+          <div>
+            <div class="eyebrow" id="rhRef"></div>
+            <h2 id="rhTitle"></h2>
+          </div>
+          <div class="run-meta">
+            <span class="chip" id="rhStatus"></span>
+            <span class="mono" id="rhClock"></span>
+            <button type="button" class="btn" id="replayBtn">Replay</button>
+          </div>
+        </div>
+        <p class="result" id="rhResult" hidden></p>
+      </section>
+
+      <section class="panel graph-panel" id="graphPanel" hidden>
+        <div class="graph" id="graph">
+          <svg id="edges" class="edges" aria-hidden="true"></svg>
+          <div id="nodes"></div>
+        </div>
+        <div class="graph-foot">
+          <div class="legend">
+            <span><i class="dot st-thinking"></i>thinking</span>
+            <span><i class="dot st-tool"></i>running a tool</span>
+            <span><i class="dot st-idle"></i>waiting</span>
+            <span><i class="dot st-done"></i>done</span>
+            <span><i class="dot st-failed"></i>failed</span>
+          </div>
+          <div class="view-ctl">
+            <button type="button" class="link" id="showHidden" hidden></button>
+            <button type="button" class="btn" id="hideFinished" aria-pressed="false">Hide finished</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="timelinePanel" hidden>
+        <h3>Timeline</h3>
+        <div id="timeline" class="timeline"></div>
+      </section>
+
+      <section class="panel" id="feedPanel" hidden>
+        <h3>Activity</h3>
+        <ol id="feed" class="feed"></ol>
+      </section>
+
+      <section class="panel empty" id="noRun">
+        <p>Select a run, or wait for the next one to start.</p>
+      </section>
+    </main>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

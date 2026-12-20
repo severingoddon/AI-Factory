@@ -12,6 +12,7 @@ variables:
   SANDBOX_IMAGE: registry.homelab.lan:30500/apps/ai-factory-sandbox
   FETCH_IMAGE: registry.homelab.lan:30500/apps/ai-factory-fetch
   DISPATCHER_IMAGE: registry.homelab.lan:30500/apps/ai-factory-dispatcher
+  VIEW_IMAGE: registry.homelab.lan:30500/apps/ai-factory-view
 
 build-sandbox-image:
   stage: build
@@ -68,4 +69,23 @@ build-dispatcher-image:
       changes:
         - dispatcher/**/*
         - policies/**/*
+        - .gitlab-ci.yml
+
+# factory-view: live view of the runs (collector + web UI)
+build-view-image:
+  stage: build
+  variables:
+    COMPONENT: view
+  tags:
+    - docker
+  script:
+    - docker build -t "$VIEW_IMAGE:$CI_COMMIT_SHORT_SHA" -t "$VIEW_IMAGE:latest" view
+    - docker push "$VIEW_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$VIEW_IMAGE:latest"
+    - echo "pushed $VIEW_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - !reference [.trigger-cd, script]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - view/**/*
         - .gitlab-ci.yml

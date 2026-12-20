@@ -4,14 +4,14 @@
 
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-Talos-326CE5?logo=kubernetes&logoColor=white)
 ![Sandbox](https://img.shields.io/badge/sandbox-NVIDIA%20OpenShell-76B900?logo=nvidia)
-![LLM](https://img.shields.io/badge/LLM-vLLM%20on%20DGX%20Spark-76B900)
+![LLM](https://img.shields.io/badge/LLM-local%20on%20DGX%20Spark-76B900)
 ![Agent](https://img.shields.io/badge/agent-Pi-6E56CF)
 ![GitLab](https://img.shields.io/badge/CI-GitLab-FC6D26?logo=gitlab&logoColor=white)
 ![ArgoCD](https://img.shields.io/badge/CD-Argo%20CD-EF7B4D?logo=argo&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-stdlib-3776AB?logo=python&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
-AI Factory turns the issue tracker into the interface to a software team that consists of one AI agent. It is the cluster version of [pidev](https://github.com/severingoddon/coding-agent), a sandboxed, self-hosted coding agent: instead of running on a laptop, every task gets its own fresh sandbox in Kubernetes, and the result goes straight into the normal Git workflow.
+AI Factory turns the issue tracker into the interface to a small AI software team: one orchestrating agent that plans the work and hands it to up to ten subagents. It is the cluster version of [pidev](https://github.com/severingoddon/coding-agent), a sandboxed, self-hosted coding agent: instead of running on a laptop, every task gets its own fresh sandbox in Kubernetes, and the result goes straight into the normal Git workflow.
 
 ```mermaid
 flowchart LR
@@ -52,7 +52,8 @@ Follow-up work uses the same loop: comment on the issue (*"also show how many it
 | | |
 |---|---|
 | **Issue-driven** | GitLab issues with scoped labels are the whole user interface: `ai::todo` → `ai::running` → `ai::review` / `ai::question` / `ai::failed`. |
-| **Local inference** | vLLM on an NVIDIA DGX Spark serving `Qwen3.8-Flash-Next` (FP4, 262k context) through an OpenAI-compatible API. |
+| **Local inference** | Whatever runs on the NVIDIA DGX Spark: engine (vLLM, Basalt, SGLang, ...) and model change often. Nothing about the model is configured: every run asks the OpenAI-compatible endpoint what it serves and probes context length, image input and how thinking is switched. |
+| **Orchestrator and subagents** | The agent that picks up an issue only plans, delegates, merges and talks to GitLab. The work is done by subagents with a fresh context, at most 10 at the same time, each in its own git worktree, with a thinking effort chosen per task. |
 | **One sandbox per task** | Every run gets a fresh NVIDIA OpenShell sandbox (two pods: policy proxy and agent), deleted afterwards. Nothing carries over between runs except what is in Git. |
 | **Default-deny guardrails** | Landlock filesystem rules, per-binary network allowlist, HTTP method and path rules for the GitLab API, credential injection by the proxy. |
 | **Human in the loop** | The agent opens merge requests; only a human can merge. |
@@ -69,7 +70,7 @@ Follow-up work uses the same loop: comment on the issue (*"also show how many it
    - in an existing project of the `homelab-apps` group → **change** to that app.
 2. **Pickup.** The dispatcher polls GitLab every 60 s, takes the oldest `ai::todo` issue (one run at a time) and sets `ai::running`.
 3. **Sandbox.** It asks the OpenShell gateway for a sandbox with the agent image, the sandbox policy and two providers (LLM endpoint, GitLab access), and passes the issue and the discussion as the task.
-4. **Agent works.** Pi first comments on the issue what it is going to build. Then it creates the project (new app) or checks out the existing one, writes the code, runs and tests it, and pushes to branch `ai-issue-<n>`. Web search and page fetch come from services in the cluster.
+4. **Agent works.** Pi, as orchestrator, first comments on the issue what it is going to build. Then it creates the project (new app) or checks out the existing one, splits the work into tasks and hands them to subagents (parallel where independent, each on a local branch in its own worktree). It merges their branches, has them test and fix, and pushes to branch `ai-issue-<n>`. Web search and page fetch come from services in the cluster.
 5. **Merge request.** Pi opens the merge request and ends with a machine-readable `RESULT:` line. The dispatcher posts the agent's report on the issue, sets `ai::review` (or `ai::question` / `ai::failed`) and deletes the sandbox.
 6. **Review and merge.** A human reviews and merges. The bot account cannot.
 7. **CI** builds the image `apps/<app>:<commit-sha>`, pushes it to the cluster registry and registers the app URL as GitLab environment `production`.
@@ -138,7 +139,7 @@ flowchart LR
     APP["one namespace per app<br/>Deployment + Service<br/>(+ Longhorn volume)"]
   end
 
-  SPARK["NVIDIA DGX Spark<br/>vLLM"]
+  SPARK["NVIDIA DGX Spark<br/>OpenAI-compatible LLM"]
   NET(("Internet"))
 
   DEV -- "issue / merge" --> ISSUES
@@ -162,7 +163,7 @@ flowchart LR
 | Component | Role | Code / config |
 |---|---|---|
 | **Dispatcher** | Polls `ai::todo`, builds the agent prompt from issue and discussion, runs the sandbox through the OpenShell CLI, parses the result, posts the report, sets labels, cleans up orphaned sandboxes after restarts | `dispatcher/dispatcher.py` (prompt: `build_prompt`) |
-| **Sandbox image** | Pi coding agent, web search extension, model profiles, start script `pi-factory` that discovers the served model and starts Pi headless | `sandbox/` |
+| **Sandbox image** | Pi coding agent, extensions `web` (search and fetch) and `subagent` (orchestration, limit, worktrees), start script `pi-factory` that detects the served model and its capabilities and starts Pi headless | `sandbox/` |
 | **Sandbox policy** | Filesystem (Landlock) and network allowlist per binary | `policies/sandbox-policy.yaml` |
 | **Providers** | `pi-spark` (LLM endpoint), `pi-homelab-gitlab` (GitLab as bot user, token injected by the proxy, API rules per method and path) | `policies/pi-*.yaml` |
 | **SearXNG + fetch** | Private web search, and page → Markdown conversion with an SSRF guard | `fetch/` |
@@ -174,7 +175,7 @@ flowchart LR
 | Layer | What |
 |---|---|
 | Compute | 6 × HP EliteDesk 800 G2 mini PCs (i5-6500T) with Proxmox: Talos Kubernetes with 1 control plane and 4 workers, the sixth box runs GitLab and the CI runner |
-| Inference | NVIDIA DGX Spark, vLLM, `Qwen3.8-Flash-Next` FP4 with 262k context |
+| Inference | NVIDIA DGX Spark, any OpenAI-compatible engine on port 8000, at least 10 concurrent requests (`max_num_seqs` / `max-running`) |
 | Storage | Longhorn, replicated across the workers |
 | Networking | Flannel plus `kube-network-policies` to enforce NetworkPolicies |
 | Delivery | GitLab CE with shell runner, in-cluster registry, Argo CD (app of apps + ApplicationSet) |
@@ -221,7 +222,8 @@ The agent adds `deploy/values.yaml`, the CI file and the port convention to ever
 | Watch a run live | `bin/factory-watch` (`-a` for unshortened output) |
 | Change the agent's behaviour | Edit `build_prompt` in `dispatcher/dispatcher.py`, push (CI builds the image), set the new tag in the deployment values. Roll out only while no run is active. |
 | Stop a run | `openshell sandbox delete <sandbox>` from the dispatcher pod |
-| Limits | One run at a time, 45 minutes per run, then the sandbox is deleted (pushed work survives in the MR) |
+| Limits | One run at a time, 45 minutes per run, then the sandbox is deleted (pushed work survives in the MR). At most `MAX_SUBAGENTS` (10) subagents at the same time, 20 minutes each by default |
+| Check the model detection | `pi-factory --discover` in a sandbox (or locally with `FACTORY_LLM_URL`) prints the detected model entry; `FACTORY_MODEL_JSON` overrides single fields if a detection is wrong |
 | Publish this repository | `bin/publish-github` mirrors the internal GitLab repository to GitHub with host names, IPs and e-mail addresses replaced, and refuses to push if a denylist check or `gitleaks` finds anything |
 
 ## Lessons learned
@@ -237,7 +239,7 @@ The agent adds `deploy/values.yaml`, the CI file and the port convention to ever
 | Path | Content |
 |---|---|
 | `dispatcher/` | Dispatcher (Python standard library) and its image (OpenShell CLI, ssh) |
-| `sandbox/` | Agent image: Pi, extensions, model profiles, `pi-factory` |
+| `sandbox/` | Agent image: Pi, extensions, `pi-factory` |
 | `policies/` | OpenShell sandbox policy and provider profiles |
 | `fetch/` | Page fetch service (from pidev) |
 | `bin/factory-watch` | Live view of a running agent |

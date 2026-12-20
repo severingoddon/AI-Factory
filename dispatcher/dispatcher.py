@@ -62,6 +62,8 @@ CONFIG = {
     "orchestrator_tools": env("ORCHESTRATOR_TOOLS", "-edit,-write"),
     "registry": env("REGISTRY", "registry.homelab.lan:30500"),
     "worker_ip": env("WORKER_IP", "192.0.2.202"),  # any worker serves every NodePort
+    # factory-view collector (homelab-deployments/factory-view); empty switches run events off
+    "view_url": os.environ.get("FACTORY_VIEW_URL", "").rstrip("/"),
 }
 
 LABEL_TODO, LABEL_RUNNING = "ai::todo", "ai::running"
@@ -202,7 +204,8 @@ def run_sandbox(name: str, prompt: str) -> tuple[int | None, str]:
            "--from", CONFIG["sandbox_image"], "--policy", CONFIG["policy"]]
     for p in CONFIG["providers"]:
         cmd += ["--provider", p]
-    cmd += ["--", "pi-factory", "--max-subagents", str(CONFIG["max_subagents"]), "--thinking", CONFIG["thinking"]]
+    cmd += ["--", "pi-factory", "--run-id", name, "--max-subagents", str(CONFIG["max_subagents"]),
+            "--thinking", CONFIG["thinking"]]
     if CONFIG["orchestrator_tools"]:
         cmd += ["--tools", CONFIG["orchestrator_tools"]]
     cmd += ["-p", prompt]
@@ -218,6 +221,23 @@ def run_sandbox(name: str, prompt: str) -> tuple[int | None, str]:
     # --no-keep only cleans up after a normal exit
     openshell("sandbox", "delete", name)
     return code, out or ""
+
+
+# --------------------------------------------------------------------------- factory-view
+
+
+def view_event(run: str, type_: str, text: str = "", **data):
+    """Run start/end for the live view. Best effort: the view must never block or break a run."""
+    if not CONFIG["view_url"]:
+        return
+    event = {"run": run, "agent": "dispatcher", "ts": int(time.time() * 1000), "type": type_,
+             "text": text[:600], "data": data}
+    req = urllib.request.Request(f"{CONFIG['view_url']}/events", data=json.dumps([event]).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        urllib.request.urlopen(req, timeout=3).close()
+    except Exception as e:
+        log.debug("factory-view: %s", e)
 
 
 # --------------------------------------------------------------------------- prompt
@@ -462,6 +482,8 @@ def handle(gl: GitLab, issue: dict):
              if n["author"]["username"] != CONFIG["bot_username"] or not n["body"].startswith("🤖")]
     prompt = build_prompt(issue, project, notes, new_app)
 
+    view_event(name, "run_start", issue["title"], title=issue["title"], url=issue["web_url"], issue=ref,
+               kind="new app" if new_app else "change", max_subagents=CONFIG["max_subagents"])
     started = time.monotonic()
     code, output = run_sandbox(name, prompt)
     minutes = (time.monotonic() - started) / 60
@@ -477,6 +499,7 @@ def handle(gl: GitLab, issue: dict):
             kind = "FAILED"
             detail = f"Agent endete mit Exit-Code {code}"
 
+    view_event(name, "run_end", detail, result=kind, minutes=round(minutes, 1))
     label = {"MR": LABEL_REVIEW, "QUESTION": LABEL_QUESTION}.get(kind, LABEL_FAILED)
     footer = {
         "MR": "Bitte reviewen und mergen. Für Änderungen: kommentieren und wieder `ai::todo` setzen.",

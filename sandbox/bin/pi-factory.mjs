@@ -6,6 +6,7 @@
 //
 //   pi-factory -p "task"                       headless run, exits when done
 //   pi-factory --max-subagents 10 -p "task"    limit for the subagent extension (read once at start)
+//   pi-factory --run-id ai-11-6 -p "task"      run name for the telemetry extension (factory-view)
 //   pi-factory --discover                      only print the detected model entry and exit
 //
 // What is detected, and from where:
@@ -155,6 +156,11 @@ const maxIdx = args.indexOf("--max-subagents");
 if (maxIdx >= 0) {
   process.env.FACTORY_MAX_SUBAGENTS = args[maxIdx + 1];
   args.splice(maxIdx, 2);
+}
+const runIdx = args.indexOf("--run-id");
+if (runIdx >= 0) {
+  process.env.FACTORY_RUN_ID = args[runIdx + 1];
+  args.splice(runIdx, 2);
 }
 
 let list;

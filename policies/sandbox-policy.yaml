@@ -43,6 +43,22 @@ network_policies:
     binaries:
       - path: /usr/local/bin/node
 
+  # Telemetry to factory-view (homelab-deployments/factory-view), fixed ClusterIP. Node only (Pi's
+  # telemetry extension), and only POST /events: the agent can report, not read other runs.
+  factory_view:
+    name: factory_view
+    endpoints:
+      - host: 10.96.250.12
+        port: 8080
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: { method: POST, path: "/events" }
+        allowed_ips:
+          - 10.96.250.12/32
+    binaries:
+      - path: /usr/local/bin/node
+
   # pip install (PyPI), Python only
   pypi:
     name: pypi

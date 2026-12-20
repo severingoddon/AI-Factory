@@ -130,7 +130,13 @@ async function runOne(
     const proc = spawn("pi", args, {
       cwd,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, FACTORY_SUBAGENT_DEPTH: String(DEPTH + 1) },
+      env: {
+        ...process.env,
+        FACTORY_SUBAGENT_DEPTH: String(DEPTH + 1),
+        // identity for the telemetry extension (factory-view)
+        FACTORY_AGENT: task.name,
+        FACTORY_PARENT: process.env.FACTORY_AGENT || "orchestrator",
+      },
     });
     let buffer = "";
     const onLine = (line: string) => {

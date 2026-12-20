@@ -30,13 +30,15 @@ ENV HOME=/tmp \
     GIT_CONFIG_GLOBAL=/tmp/.gitconfig \
     PYTHONDONTWRITEBYTECODE=1
 
-# Cluster services for the web extension (homelab-deployments/ai-factory, fixed ClusterIPs),
-# loaded by default. Memory is not used in the cluster.
-# The orchestrator gets web + subagent, subagents only web (they cannot start subagents).
+# Cluster services for the web extension (homelab-deployments/ai-factory, fixed ClusterIPs) and
+# the telemetry extension (factory-view, homelab-deployments/factory-view), loaded by default.
+# Memory is not used in the cluster.
+# The orchestrator gets web + subagent + telemetry, subagents web + telemetry (no subagents).
 ENV PIDEV_SEARXNG_URL=http://10.96.250.10:8080 \
     PIDEV_FETCH_URL=http://10.96.250.11:8080 \
-    FACTORY_EXTENSIONS=web,subagent \
-    FACTORY_SUBAGENT_EXTENSIONS=web
+    FACTORY_VIEW_URL=http://10.96.250.12:8080 \
+    FACTORY_EXTENSIONS=web,subagent,telemetry \
+    FACTORY_SUBAGENT_EXTENSIONS=web,telemetry
 
 # Commits are made as the GitLab bot user "factory" (provider pi-homelab-gitlab)
 ENV GIT_AUTHOR_NAME="AI Factory" \

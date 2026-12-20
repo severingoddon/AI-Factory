@@ -63,6 +63,11 @@ Follow-up work uses the same loop: comment on the issue (*"also show how many it
 | **Live view** | **factory-view**, a small web app in the cluster, shows every run as a graph of the orchestrator and its subagents: who is thinking, which tool runs, who is done, with a timeline and replay. `bin/factory-watch` streams the full transcript to a terminal. |
 | **Small footprint** | The dispatcher is ~500 lines of Python standard library. Everything else is configuration of existing open-source tools. |
 
+
+![factory-view: an orchestrator with five subagents working in parallel](docs/factory-view.png)
+
+*factory-view during a run: the orchestrator waits for five subagents, packets flow on active edges, `docs` is running a tool. Details in [`view/`](view/README.md).*
+
 ## How it works
 
 1. **Issue.** An issue with label `ai::todo` is created:
@@ -166,7 +171,7 @@ flowchart LR
 | **Sandbox image** | Pi coding agent, extensions `web` (search and fetch), `subagent` (orchestration, limit, worktrees) and `telemetry` (short events for factory-view), start script `pi-factory` that detects the served model and its capabilities and starts Pi headless | `sandbox/` |
 | **Sandbox policy** | Filesystem (Landlock) and network allowlist per binary | `policies/sandbox-policy.yaml` |
 | **Providers** | `pi-spark` (LLM endpoint), `pi-homelab-gitlab` (GitLab as bot user, token injected by the proxy, API rules per method and path) | `policies/pi-*.yaml` |
-| **factory-view** | Live view: collects the telemetry events of all agents and the dispatcher's run start/end, keeps the last 200 runs, serves a web UI with graph, timeline and replay | separate repository `factory-view` |
+| **factory-view** | Live view: collects the telemetry events of all agents and the dispatcher's run start/end, keeps the last 200 runs, serves a web UI with graph, timeline and replay | `view/` |
 | **SearXNG + fetch** | Private web search, and page → Markdown conversion with an SSRF guard | `fetch/` |
 | **OpenShell gateway** | Creates sandboxes as pods (Kubernetes driver, agent-sandbox CRD) | Helm chart from NVIDIA |
 | **ApplicationSet** | One Argo CD application per project that contains `deploy/values.yaml`, using a shared Helm chart | Argo CD config repo |
@@ -243,11 +248,12 @@ The agent adds `deploy/values.yaml`, the CI file and the port convention to ever
 | `sandbox/` | Agent image: Pi, extensions, `pi-factory` |
 | `policies/` | OpenShell sandbox policy and provider profiles |
 | `fetch/` | Page fetch service (from pidev) |
+| `view/` | factory-view: live view of the runs (collector and web UI) |
 | `bin/factory-watch` | Live view of a running agent |
 | `bin/publish-github` | Scrubbed mirror to GitHub |
-| `.gitlab-ci.yml` | Builds the dispatcher, sandbox and fetch images |
+| `.gitlab-ci.yml` | Builds the dispatcher, sandbox, fetch and view images |
 
-The Kubernetes manifests (Helm chart for dispatcher, SearXNG and fetch, the OpenShell installation and the Argo CD ApplicationSet) live in separate infrastructure repositories.
+The Kubernetes manifests (Helm chart for dispatcher, SearXNG, fetch and factory-view, the OpenShell installation and the Argo CD ApplicationSet) live in separate infrastructure repositories.
 
 ## Related
 

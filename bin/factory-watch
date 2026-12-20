@@ -2,9 +2,10 @@
 """Watch a running AI Factory agent live, from the Mac.
 
 Pi writes its session (thinking, tool calls, tool results, answers) as JSONL into the sandbox
-(/tmp/pi-agent/sessions/...). This script finds the running agent pod in namespace openshell,
-follows that file with `kubectl exec … tail -f` and prints it readably. Read-only: it never
-touches the run.
+(/tmp/pi-agent/sessions/...), the subagent extension writes the messages of all subagents to
+/tmp/pi-agent/subagents.jsonl. This script finds the running agent pod in namespace openshell,
+follows both files with `kubectl exec … tail -f` and prints them readably, subagent lines marked
+with [name]. Read-only: it never touches the run.
 
   factory-watch            the running sandbox (if there is exactly one)
   factory-watch ai-11-2    a specific sandbox (name as in the issue comment)
@@ -14,8 +15,10 @@ Ctrl+C stops watching, the agent keeps working.
 """
 
 import json
+import queue
 import subprocess
 import sys
+import threading
 import time
 
 NS = "openshell"
@@ -24,6 +27,8 @@ ARGS = [a for a in sys.argv[1:] if a != "-a"]
 WANT = ARGS[0] if ARGS else None
 
 DIM, BOLD, CYAN, GREEN, RED, YELLOW, RESET = "\033[2m", "\033[1m", "\033[36m", "\033[32m", "\033[31m", "\033[33m", "\033[0m"
+MAGENTA = "\033[35m"
+SUBAGENT_LOG = "/tmp/pi-agent/subagents.jsonl"
 
 
 def kubectl(*args: str) -> str:
@@ -59,25 +64,34 @@ def tool_args(name: str, args: dict) -> str:
 
 
 def show(entry: dict):
+    agent = entry.get("agent")
+    tag = f"{MAGENTA}[{agent}]{RESET} " if agent else ""
+    ts = entry.get("timestamp", "")[11:19]
+    if entry.get("type") == "subagent_start":
+        print(f"{MAGENTA}{ts} ▶ subagent {agent}{RESET} {DIM}(effort {entry.get('effort')}) {short(entry.get('task', ''), 200)}{RESET}")
+        return
+    if entry.get("type") == "subagent_end":
+        print(f"{MAGENTA}{ts} ■ subagent {agent}: {entry.get('status')} after {entry.get('seconds')} s{RESET}")
+        return
     if entry.get("type") != "message":
         return
     msg = entry["message"]
-    ts = entry.get("timestamp", "")[11:19]
     role = msg.get("role")
     if role == "assistant":
         for part in msg.get("content", []):
             kind = part.get("type")
             if kind == "thinking" and part.get("thinking"):
-                print(f"{DIM}{ts} 💭 {short(part['thinking'], 220)}{RESET}")
+                print(f"{tag}{DIM}{ts} 💭 {short(part['thinking'], 220)}{RESET}")
             elif kind == "text" and part.get("text", "").strip():
-                print(f"{BOLD}{ts} 💬 {part['text'].strip()}{RESET}")
+                text = part["text"].strip()
+                print(f"{tag}{BOLD}{ts} 💬 {short(text, 300) if agent else text}{RESET}")
             elif kind == "toolCall":
                 args = part.get("arguments") or {}
-                print(f"{CYAN}{ts} 🔧 {part.get('name')}{RESET} {short(tool_args(part.get('name'), args), 300)}")
+                print(f"{tag}{CYAN}{ts} 🔧 {part.get('name')}{RESET} {short(tool_args(part.get('name'), args), 300)}")
     elif role == "toolResult":
         text = " ".join(c.get("text", "") for c in msg.get("content", []) if c.get("type") == "text")
         mark = f"{RED}✗" if msg.get("isError") else f"{GREEN}✓"
-        print(f"{mark}{RESET} {DIM}{short(text, 200)}{RESET}")
+        print(f"{tag}{mark}{RESET} {DIM}{short(text, 200)}{RESET}")
     elif role == "user":
         print(f"{YELLOW}{ts} 📋 Auftrag erhalten ({len(json.dumps(msg))} Zeichen){RESET}")
 
@@ -95,10 +109,25 @@ def main():
         time.sleep(2)
     if not session:
         sys.exit("no Pi session file found yet")
-    proc = subprocess.Popen(["kubectl", "-n", NS, "exec", pod, "-c", "agent", "--", "tail", "-n", "+1", "-f", session],
-                            stdout=subprocess.PIPE, text=True)
-    try:
+    # Orchestrator session and subagent log, merged into one stream. tail -F waits for the
+    # subagent log to appear (it is created with the first subagent).
+    lines: queue.Queue = queue.Queue()
+    procs = [subprocess.Popen(["kubectl", "-n", NS, "exec", pod, "-c", "agent", "--", "tail", "-n", "+1", flag, path],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+             for flag, path in (("-f", session), ("-F", SUBAGENT_LOG))]
+
+    def pump(proc):
         for line in proc.stdout:
+            lines.put(line)
+        lines.put(None)
+
+    for proc in procs:
+        threading.Thread(target=pump, args=(proc,), daemon=True).start()
+    try:
+        while True:
+            line = lines.get()
+            if line is None:
+                break  # the orchestrator session (or the pod) ended
             try:
                 show(json.loads(line))
             except (json.JSONDecodeError, KeyError, TypeError):
@@ -106,7 +135,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        proc.terminate()
+        for proc in procs:
+            proc.terminate()
     print(f"{DIM}— Sandbox beendet oder Zuschauen gestoppt{RESET}")
 
 

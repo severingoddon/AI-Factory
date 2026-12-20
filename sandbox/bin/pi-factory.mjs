@@ -5,6 +5,7 @@
 // that, then runs pi with the given arguments.
 //
 //   pi-factory -p "task"                       headless run, exits when done
+//   pi-factory --max-subagents 10 -p "task"    limit for the subagent extension (read once at start)
 //   pi-factory --discover                      only print the detected model entry and exit
 //
 // What is detected, and from where:
@@ -150,6 +151,11 @@ async function detectThinking(id) {
 let args = process.argv.slice(2);
 const discoverOnly = args.includes("--discover");
 args = args.filter((a) => a !== "--discover");
+const maxIdx = args.indexOf("--max-subagents");
+if (maxIdx >= 0) {
+  process.env.FACTORY_MAX_SUBAGENTS = args[maxIdx + 1];
+  args.splice(maxIdx, 2);
+}
 
 let list;
 try {

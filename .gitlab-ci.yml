@@ -1,4 +1,10 @@
 # Runs on the shell runner in LXC 601 on proxmox6 (local Docker daemon, registry as insecure).
+# After each image push the CD repo homelab-deployments/ai-factory is triggered with the new tag
+# (COMPONENT = the marker name there). Template and setup: infrastructure/ci-templates.
+include:
+  - project: infrastructure/ci-templates
+    file: code-trigger-cd.yml
+
 stages:
   - build
 
@@ -9,6 +15,8 @@ variables:
 
 build-sandbox-image:
   stage: build
+  variables:
+    COMPONENT: sandbox
   tags:
     - docker
   script:
@@ -16,6 +24,7 @@ build-sandbox-image:
     - docker push "$SANDBOX_IMAGE:$CI_COMMIT_SHORT_SHA"
     - docker push "$SANDBOX_IMAGE:latest"
     - echo "pushed $SANDBOX_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - !reference [.trigger-cd, script]
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       changes:
@@ -25,6 +34,8 @@ build-sandbox-image:
 # Page fetch service (Readability -> Markdown, SSRF guard), same code as pidev/web/fetch
 build-fetch-image:
   stage: build
+  variables:
+    COMPONENT: fetch
   tags:
     - docker
   script:
@@ -32,6 +43,7 @@ build-fetch-image:
     - docker push "$FETCH_IMAGE:$CI_COMMIT_SHORT_SHA"
     - docker push "$FETCH_IMAGE:latest"
     - echo "pushed $FETCH_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - !reference [.trigger-cd, script]
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       changes:
@@ -41,6 +53,8 @@ build-fetch-image:
 # Dispatcher: GitLab issues -> OpenShell sandboxes (context = repo root for policies/)
 build-dispatcher-image:
   stage: build
+  variables:
+    COMPONENT: dispatcher
   tags:
     - docker
   script:
@@ -48,6 +62,7 @@ build-dispatcher-image:
     - docker push "$DISPATCHER_IMAGE:$CI_COMMIT_SHORT_SHA"
     - docker push "$DISPATCHER_IMAGE:latest"
     - echo "pushed $DISPATCHER_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - !reference [.trigger-cd, script]
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       changes:

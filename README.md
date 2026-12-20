@@ -60,7 +60,7 @@ Follow-up work uses the same loop: comment on the issue (*"also show how many it
 | **Merge = deploy** | A merge to `main` builds the image and Argo CD deploys it. No deployment repo, no manual step. The live URL is shown in GitLab. |
 | **Apps with state** | Apps that store data get SQLite on a replicated Longhorn volume that survives restarts and redeploys. |
 | **Focused agent** | The prompt enforces the smallest solution that does exactly what was asked, early and frequent pushes, a draft MR first and a 45-minute budget. |
-| **Live view** | `bin/factory-watch` streams the agent's thinking, tool calls and results to a terminal while it works. |
+| **Live view** | **factory-view**, a small web app in the cluster, shows every run as a graph of the orchestrator and its subagents: who is thinking, which tool runs, who is done, with a timeline and replay. `bin/factory-watch` streams the full transcript to a terminal. |
 | **Small footprint** | The dispatcher is ~500 lines of Python standard library. Everything else is configuration of existing open-source tools. |
 
 ## How it works
@@ -163,9 +163,10 @@ flowchart LR
 | Component | Role | Code / config |
 |---|---|---|
 | **Dispatcher** | Polls `ai::todo`, builds the agent prompt from issue and discussion, runs the sandbox through the OpenShell CLI, parses the result, posts the report, sets labels, cleans up orphaned sandboxes after restarts | `dispatcher/dispatcher.py` (prompt: `build_prompt`) |
-| **Sandbox image** | Pi coding agent, extensions `web` (search and fetch) and `subagent` (orchestration, limit, worktrees), start script `pi-factory` that detects the served model and its capabilities and starts Pi headless | `sandbox/` |
+| **Sandbox image** | Pi coding agent, extensions `web` (search and fetch), `subagent` (orchestration, limit, worktrees) and `telemetry` (short events for factory-view), start script `pi-factory` that detects the served model and its capabilities and starts Pi headless | `sandbox/` |
 | **Sandbox policy** | Filesystem (Landlock) and network allowlist per binary | `policies/sandbox-policy.yaml` |
 | **Providers** | `pi-spark` (LLM endpoint), `pi-homelab-gitlab` (GitLab as bot user, token injected by the proxy, API rules per method and path) | `policies/pi-*.yaml` |
+| **factory-view** | Live view: collects the telemetry events of all agents and the dispatcher's run start/end, keeps the last 200 runs, serves a web UI with graph, timeline and replay | separate repository `factory-view` |
 | **SearXNG + fetch** | Private web search, and page → Markdown conversion with an SSRF guard | `fetch/` |
 | **OpenShell gateway** | Creates sandboxes as pods (Kubernetes driver, agent-sandbox CRD) | Helm chart from NVIDIA |
 | **ApplicationSet** | One Argo CD application per project that contains `deploy/values.yaml`, using a shared Helm chart | Argo CD config repo |
@@ -187,7 +188,7 @@ An autonomous agent with shell access and Git credentials is only acceptable wit
 | Layer | Limit |
 |---|---|
 | **GitLab account** | The bot user is Developer in one group only: it can create projects, push branches and open merge requests. It cannot merge and cannot push to `main` (except the first commit of a new, empty project). |
-| **Sandbox network** | Default deny. Allowed: the LLM endpoint, GitLab (read, create project, merge requests and comments; no DELETE, no merge), the in-cluster search services, PyPI, npm and GitHub read-only. Each rule is bound to specific binaries. |
+| **Sandbox network** | Default deny. Allowed: the LLM endpoint, GitLab (read, create project, merge requests and comments; no DELETE, no merge), the in-cluster search services, `POST /events` to factory-view (write-only), PyPI, npm and GitHub read-only. Each rule is bound to specific binaries. |
 | **Sandbox filesystem** | Landlock: writable only `/sandbox` and `/tmp`, system paths read-only. Runs as an unprivileged user with seccomp. |
 | **Secrets** | Inside the sandbox the GitLab token is a placeholder. The OpenShell proxy replaces it on the way out, so the agent cannot print, copy or exfiltrate it. |
 | **Cluster** | NetworkPolicies are enforced. The search services can reach only the public internet, not the LAN. The dispatcher may talk only to DNS, GitLab and the OpenShell gateway. |
@@ -219,7 +220,7 @@ The agent adds `deploy/values.yaml`, the CI file and the port convention to ever
 
 | Task | How |
 |---|---|
-| Watch a run live | `bin/factory-watch` (`-a` for unshortened output) |
+| Watch a run live | factory-view in the browser (all agents as a graph), or `bin/factory-watch` for the full transcript (`-a` for unshortened output) |
 | Change the agent's behaviour | Edit `build_prompt` in `dispatcher/dispatcher.py`, push (CI builds the image), set the new tag in the deployment values. Roll out only while no run is active. |
 | Stop a run | `openshell sandbox delete <sandbox>` from the dispatcher pod |
 | Limits | One run at a time, 45 minutes per run, then the sandbox is deleted (pushed work survives in the MR). At most `MAX_SUBAGENTS` (10) subagents at the same time, 20 minutes each by default |

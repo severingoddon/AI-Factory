@@ -1,10 +1,10 @@
-# Provider profile: inference on the DGX Spark (vLLM). Same as pidev's pi-spark.yaml.template,
+# Provider profile: inference on the DGX Spark (any OpenAI-compatible engine on port 8000). Same as pidev's pi-spark.yaml.template,
 # rendered for the homelab. OpenShell adds this endpoint to every sandbox that attaches the provider.
 #   openshell -g homelab provider profile import -f policies/pi-spark.yaml
 #   openshell -g homelab provider create --name pi-spark --type pi-spark
 id: pi-spark
-display_name: Pi with Spark vLLM
-description: Local LLM endpoint (vLLM on the DGX Spark) for the AI Factory
+display_name: Pi with Spark LLM
+description: Local LLM endpoint (OpenAI-compatible, DGX Spark) for the AI Factory
 category: agent
 inference_capable: true
 credentials: []

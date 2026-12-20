@@ -12,9 +12,8 @@ RUN apt-get update \
 
 RUN npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSION}"
 
-# Extensions (loaded via FACTORY_EXTENSIONS) and model profiles (matched against /v1/models)
+# Extensions (loaded via FACTORY_EXTENSIONS). No model profiles: pi-factory detects the served model at start.
 COPY extensions /usr/local/share/pi/extensions
-COPY llm /usr/local/share/pi/llm
 COPY bin/pi-factory.mjs /usr/local/bin/pi-factory
 RUN chmod 755 /usr/local/bin/pi-factory
 

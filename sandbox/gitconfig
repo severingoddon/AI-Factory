@@ -4,3 +4,6 @@
 	helper = "!f() { test -n \"$HOMELAB_GITLAB_TOKEN\" && echo username=oauth2 && echo \"password=$HOMELAB_GITLAB_TOKEN\"; }; f"
 [init]
 	defaultBranch = main
+[core]
+	# Build and cache output never belongs in a commit (subagent leftovers are committed with add -A)
+	excludesFile = /etc/gitignore

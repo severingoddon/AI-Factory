@@ -19,6 +19,7 @@ RUN chmod 755 /usr/local/bin/pi-factory
 
 # Git: credential helper for the homelab GitLab (token via OpenShell provider placeholder)
 COPY gitconfig /etc/gitconfig
+COPY gitignore /etc/gitignore
 
 # The Kubernetes driver runs the agent with its own UID (10001 by default), not as `node`.
 # Only /sandbox and /tmp are writable, so everything that writes goes there.
@@ -26,7 +27,8 @@ ENV HOME=/tmp \
     PI_CODING_AGENT_DIR=/tmp/pi-agent \
     npm_config_cache=/tmp/.npm \
     PIP_CACHE_DIR=/tmp/.pip-cache \
-    GIT_CONFIG_GLOBAL=/tmp/.gitconfig
+    GIT_CONFIG_GLOBAL=/tmp/.gitconfig \
+    PYTHONDONTWRITEBYTECODE=1
 
 # Cluster services for the web extension (homelab-deployments/ai-factory, fixed ClusterIPs),
 # loaded by default. Memory is not used in the cluster.

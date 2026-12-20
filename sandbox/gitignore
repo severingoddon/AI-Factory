@@ -1,0 +1,10 @@
+# Global excludes in the sandbox image (core.excludesFile in /etc/gitconfig)
+__pycache__/
+*.pyc
+.venv/
+venv/
+node_modules/
+.npm/
+.pytest_cache/
+.DS_Store
+*.log

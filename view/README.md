@@ -41,13 +41,6 @@ One Go binary without dependencies; the page (`web/`) is embedded and needs no l
 | 8081 | `/api/runs/<run>` | all events of a run (NDJSON) |
 | 8081 | `/api/stream` | live events (Server-Sent Events) |
 
-Two ports, so a NetworkPolicy can keep the ingest internal while the UI is exposed.
-
-| Variable | Default | |
-|---|---|---|
-| `DATA_DIR` | `/data` | one `<run>.jsonl` per run |
-| `RETENTION_RUNS` | `200` | older runs are deleted |
-| `INGEST_ADDR` / `UI_ADDR` | `:8080` / `:8081` | |
 
 The server trims every event itself (texts to 600 characters, known fields only), so a faulty
 sender cannot fill the volume with transcripts.

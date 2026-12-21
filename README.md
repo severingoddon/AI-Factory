@@ -23,7 +23,7 @@ flowchart LR
 
 ## In short
 
-- **What it does.** A plain-language issue such as *"a small shopping list app where items can be added and checked off"* becomes a working web app with backend, database, container image and deployment within minutes (the example below took 5.5 minutes).
+- **What it does.** A plain-language issue such as *"a shopping list app where items can be added and checked off"* becomes a working web app with backend, database, container image and deployment within minutes (the example below took 5.5 minutes).
 - **Who stays in control.** The agent can propose, never ship. Every change reaches production only through a merge request that a human merges.
 - **Where it runs.** On own hardware: a five-node Kubernetes cluster on small office PCs and an NVIDIA DGX Spark for the language model. No cloud AI service, no per-token cost, no source code with a third party.
 - **Why it is safe to let an agent loose.** The agent runs in an NVIDIA OpenShell sandbox with default-deny network and filesystem rules. It never sees the real GitLab token, cannot merge, cannot push to `main` and cannot delete anything.
@@ -33,7 +33,7 @@ flowchart LR
 Issue in project `ai-factory`, label `ai::todo`:
 
 > **Shopping list**
-> A small web app for a shared shopping list: add items, check them off, delete them. The list must survive restarts.
+> A web app for a shared shopping list: add items, check them off, delete them. The list must survive restarts.
 
 What happened, without human involvement until the merge:
 
@@ -47,7 +47,7 @@ What happened, without human involvement until the merge:
 
 Follow-up work uses the same loop: comment on the issue (*"also show how many items are open"*), set `ai::todo` again, and the agent continues on the same branch and merge request. Features for an existing app are filed as issues in that app's own project.
 
-## Highlights
+## Keypoints
 
 | | |
 |---|---|
@@ -59,9 +59,7 @@ Follow-up work uses the same loop: comment on the issue (*"also show how many it
 | **Human in the loop** | The agent opens merge requests; only a human can merge. |
 | **Merge = deploy** | A merge to `main` builds the image and Argo CD deploys it. No deployment repo, no manual step. The live URL is shown in GitLab. |
 | **Apps with state** | Apps that store data get SQLite on a replicated Longhorn volume that survives restarts and redeploys. |
-| **Focused agent** | The prompt enforces the smallest solution that does exactly what was asked, early and frequent pushes, a draft MR first and a 45-minute budget. |
 | **Live view** | **factory-view**, a small web app in the cluster, shows every run as a graph of the orchestrator and its subagents: who is thinking, which tool runs, who is done, with a timeline and replay. `bin/factory-watch` streams the full transcript to a terminal. |
-| **Small footprint** | The dispatcher is ~500 lines of Python standard library. Everything else is configuration of existing open-source tools. |
 
 
 ![factory-view: an orchestrator with five subagents working in parallel](docs/factory-view.png)
@@ -202,7 +200,7 @@ An autonomous agent with shell access and Git credentials is only acceptable wit
 
 ## Deploying an app
 
-Every project in the `homelab-apps` group that contains `deploy/values.yaml` is deployed automatically. The file is the whole deployment configuration:
+Every project that contains `deploy/values.yaml` is deployed automatically. The file is the whole deployment configuration:
 
 ```yaml
 port: 8080              # port in the container
@@ -214,31 +212,8 @@ persistence:            # optional: Longhorn volume at /data (e.g. SQLite),
   size: 1Gi
 ```
 
-- **Image tag** = 8-character commit SHA of `main`, exactly what CI pushes. Argo CD gets the SHA from the ApplicationSet generator, so no image updater and no deployment repo are needed.
-- **Runtime contract:** UID 10001, read-only root filesystem, writable `/tmp` (wiped on restart) and `/data` (with persistence).
-- **Removing** `deploy/values.yaml` removes the app. The data volume is kept.
-- **Out of scope:** separate database servers, multiple containers, ingress, secrets. Such apps use a classic deployment repository.
-
 The agent adds `deploy/values.yaml`, the CI file and the port convention to every new app on its own.
 
-## Operations
-
-| Task | How |
-|---|---|
-| Watch a run live | factory-view in the browser (all agents as a graph), or `bin/factory-watch` for the full transcript (`-a` for unshortened output) |
-| Change the agent's behaviour | Edit `build_prompt` in `dispatcher/dispatcher.py`, push (CI builds the image), set the new tag in the deployment values. Roll out only while no run is active. |
-| Stop a run | `openshell sandbox delete <sandbox>` from the dispatcher pod |
-| Limits | One run at a time, 45 minutes per run, then the sandbox is deleted (pushed work survives in the MR). At most `MAX_SUBAGENTS` (10) subagents at the same time, 20 minutes each by default |
-| Check the model detection | `pi-factory --discover` in a sandbox (or locally with `FACTORY_LLM_URL`) prints the detected model entry; `FACTORY_MODEL_JSON` overrides single fields if a detection is wrong |
-| Publish this repository | `bin/publish-github` mirrors the internal GitLab repository to GitHub with host names, IPs and e-mail addresses replaced, and refuses to push if a denylist check or `gitleaks` finds anything |
-
-## Lessons learned
-
-- **The OpenShell proxy drops paths containing `%2F`.** The agent addresses GitLab projects by numeric ID and uses branch names without slashes.
-- **A Developer cannot use `initialize_with_readme`.** The group allows Developers the first push into an empty project instead.
-- **`pi -p` waits for stdin.** Headless runs need a closed stdin.
-- **The OpenShell CLI needs an `ssh` client** to attach to a sandbox.
-- **Scope has to be prompted explicitly.** The first versions built far more than asked and pushed nothing until the end. Time budget, early draft MR and "smallest solution" fixed both.
 
 ## Repository layout
 
